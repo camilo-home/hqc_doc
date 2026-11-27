@@ -7,7 +7,6 @@
 \section{El esquema HQC}
 
 \section{PRIMITIVAS SIMÉTRICAS (SHA-3, SHAKE, FUNCIÓN ESPONJA)}
-
 FIPS 202 es el estándar criptográfico del NIST que define la familia SHA-3 sobre datos binarios: cuatro funciones hash (SHA3-224, SHA3-256, SHA3-384 y SHA3-512) y dos funciones de salida extensible, SHAKE128 y SHAKE256 \cite{NIST_FIPS_202}.
 Las seis funciones comparten la misma estructura, la construcción esponja, dado que se pueden ver como modos de operación de una única permutación, \textsc{Keccak}-p[1600,24] \cite{Keccak}.
 
@@ -42,7 +41,7 @@ El estado Keccak se organiza como una matriz de $5 \times 5$ palabras de 64 bits
   \mathrm{Rnd}(A,i_r) \;=\; \iota\big(\chi(\pi(\rho(\theta(A)))),\,i_r\big).
   \label{eq:cinco_funciones}
 \end{equation}
-Las funciones ordenadas son: $\theta$ (difusión por columnas), $\rho$ (rotaciones), $\pi$ (reordenamiento de posiciones), $\chi$ (única operación no lineal) e $\iota$ (constante de ronda). Cabe mencionar que dicha permutación solo usa XOR, AND, NOT y rotaciones, lo que la hace eficiente y muy adecuada para hardware, y fácil de proteger frente a ataques por canal lateral.
+Las funciones ordenadas son: $\theta$ (difusión por columnas), $\rho$ (rotaciones), $\pi$ (reordenamiento de posiciones), $\chi$ (única operación no lineal) e $\iota$ (constante de ronda). Cabe mencionar que dicha permutación solo usa XOR, AND, NOT y rotaciones, lo que la hace muy eficiente para hardware y fácil de proteger frente a ataques por canal lateral.
 
 \begin{figure}[H]
   \centering
@@ -105,10 +104,118 @@ $\mathcal{J}$ & \texttt{SHA3-256} & \texttt{0x05} & Derivación de la clave comp
 \end{tabular}
 \end{table}
 
-\section{Aritmetica en el anillo (multiplicacion polinomial)}
+\section{ARITMÉTICA EN EL ANILLO (MULTIPLICACIÓN POLINOMIAL)}
+
+La operación aritmética central de HQC consiste en el producto de dos elementos $u(X), v(X) \in \mathcal{R} = \mathbb{F}_2[X]/(X^n - 1)$ \cite{HQC}. Debido a la estructura del polinomio módulo $X^n - 1$, se cumple la congruencia fundamental $X^n \equiv 1$, lo que implica que cualquier exponente $k \ge n$ se reduce directamente mediante aritmética modular sobre los índices ($X^k \equiv X^{k \text{ mod }n}$). En consecuencia, la multiplicación polinomial en $\mathcal{R}$ equivale a la convolución cíclica de dos vectores binarios de longitud $n$ donde cada coeficiente del producto pertenece a $\{0,1,...,n-1\}$.
+
+Este producto funciona igual que la multiplicación tradicional de polinomios, pero aplicando dos reglas simples:
+
+\begin{enumerate}
+    \item \textbf{Aritmética binaria sin acarreo:} Los coeficientes solo pueden valer $0$ o $1$. Las multiplicaciones entre coeficientes se resuelven con compuertas AND ($\cdot$) y las sumas con compuertas XOR ($\oplus$).
+    \item \textbf{Desbordamiento circular:} Como se trabaja módulo $X^n - 1$, se cumple que $X^n \equiv 1$. En la práctica, esto significa que cuando un exponente alcanza o supera el valor $n$, da la vuelta y vuelve a empezar desde cero ($X^k \equiv X^{k \bmod n}$).
+\end{enumerate}
+
+
+\subsection{Multiplicación de vector denso por disperso}
+En HQC nunca se multiplican dos vectores llenos de unos; siempre se multiplica un polinomio denso $u$ (como $h$ o $s$) por un polinomio disperso $v$ que tiene un peso de Hamming fijo, es decir una cantidad conocida de unos (como $x, y, r_1$ o $r_2$). 
+
+Aprovechando que el soporte $\text{Supp}(v)$ indica exactamente en qué posiciones están los unos de $v$, no es necesario operar con los ceros. Basta con tomar el vector denso $u$, rotarlo tantas posiciones como indique cada índice de $\text{Supp}(v)$ y sumar los resultados con XOR:
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.6\textwidth]{Figuras/sparse_dense.jpeg}
+    \caption[Multiplicación polinomial denso por disperso en $\mathcal{R}$]{Esquema de multiplicación polinomial denso por disperso en el anillo $\mathcal{R}$ mediante rotaciones cíclicas indexadas por $\text{Supp}(v)$ y acumulación XOR.}
+    \label{fig:mult_denso_disperso}
+\end{figure}
+Gracias a esta propiedad, el cálculo pasa de requerir $n^2$ operaciones bit a bit a necesitar únicamente $\omega$ rotaciones circulares y sumas XOR, lo que agiliza enormemente el procesamiento del algoritmo.
 
 \section{Códigos correctores de errores (RM, RS y concatenación)}
 
-\section{Muestreo}
+\section{MUESTREO DE VECTORES DENSOS Y UNIFORMES CON PESO FIJO}
+La construcción de las claves y el cifrado en HQC requiere generar elementos en el anillo $\mathcal{R} = \mathbb{F}_2[X]/(X^n - 1)$ a partir de un flujo pseudoaleatorio provisto por la función extensible \texttt{SHAKE256}.
+
+Todo elemento sera un polinomio $v = \sum_{i=0}^{n-1} v_i X^i $ con $v_i \in \{0,1\}$. Este vector puede interpretarse de dos maneras, como un polinomio binario de grado menor que $n$ o como un vector fila en $\mathbb{F}_2^n$ por medio del isomorfismo natural:
+\begin{equation}
+    v(X) = \sum_{i=0}^{n-1} v_i X^i \;\longleftrightarrow\; v = (v_0, v_1, \dots, v_{n-1}) \in \mathbb{F}_2^n,
+\end{equation}
+donde $v_i \in \mathbb{F}_2$ y $v_0$ corresponde al bit menos significativo.
+De manera idéntica, cuando $v \in \mathcal{R}_\omega$, indica que tiene peso de Hamming fijo $\omega$, este vector puede representarse de forma compacta mediante su soporte $\text{Supp}(v) = \{i \in \{0, \dots, n-1\} \mid v_i = 1\}$ de cardinalidad $\omega$, tal que $v(X) = \sum_{i \in \text{Supp}(v)} X^i$.
+
+Para ilustrar de mejor manera, como ejemplo para una longitud $n = 8$ y un elemento disperso de peso de Hamming $\omega = 3$, las tres representaciones equivalentes son:
+
+Vectorial densa:
+\[
+v = (0, 1, 0, 0, 1, 0, 0, 1) \in \mathbb{F}_2^8
+\]
+Polinomial:
+\[
+v(X) = X + X^4 + X^7 \in \mathbb{F}_2[X]/(X^8 - 1)
+\]
+Por soporte:
+\[
+\text{Supp}(v) = \{1, 4, 7\},\text{ con }|\text{Supp}(v)| = 3
+\]
+
+Esta representación por soporte es una propiedad de gran utilidad para la implementación en hardware del algoritmo, esto se profundiza mas adelante dentro del capitulo de desarrollo de la arquitectura hardware.
+
+Estos vectores tienen unos parámetros establecidos para cada uno de los niveles de seguridad de HQC, en el caso de HQC-1 son:
+
+\begin{table}[H]
+\centering
+\caption{Parámetros de longitud y peso de los vectores en HQC-128.}
+\label{tab:hqc_vector_params}
+\begin{tabular}{lcl}
+\toprule
+Símbolo & Valor & Significado \\ \midrule
+$n$ & $17669$ & Longitud de los vectores, estrictamente primo \\
+$\omega$ & $66$ & Peso de $x, y$ (muestreo por rechazo) \\
+$\omega_r = \omega_e$ & $75$ & Peso de $r_1, r_2, e$ (muestreo modular) \\
+ \bottomrule
+\end{tabular}
+\end{table}
+
+Dependiendo de la etapa del protocolo la especificación define tres algoritmos de muestreo, cada uno orientado a cumplir con un compromiso de diseño especifico:
+
+\subsection{Muestreo uniforme en $\mathcal{R}$}
+El objetivo es obtener un vector binario denso $v \in \mathcal{R}$ distribuido uniformemente, es decir, $n$ bits independientes con Prob$[v_i = 1]=1/2$.
+Dado que $n$ es primo ($n = 17669$) en HQC-1, nunca es múltiplo de 8, al extraer $\lceil n / 8 \rceil$ bytes consecutivos de SHAKE256, sobran $8\lceil n / 8 \rceil - n$ bits en el ultimo byte extraído, estos deben ser enmascarados para que el polinomio tenga estrictamente grado $< n$ y no rompa la reducción modulo $X^n - 1$.
+
+Se emplea tanto en la etapa de generación de clave como en la etapa de encapsulación para construir el vector público $h$, ademas, al operar exclusivamente sobre material público y ejecutar un número fijo de lecturas lineales de SHAKE256, no requiere contramedidas para mitigar ataques de temporización o análisis de potencia.
+
+\subsection{Muestreo por rechazo}
+Esta vez el objetivo es generar un vector binario disperso $v \in \mathcal{R}_\omega $ descartando repeticiones y con peso de Hamming exactamente igual a $\omega$ asegurando una distribución estrictamente uniforme, es decir, que todas las posiciones de 0 a $n-1$ tengan las mismas probabilidades de aparición.
+
+Toma flujos de 24 bits de longitud provenientes del XOF en modo SHAKE256 y descarta las palabras $W \ge \lfloor 2^{24}/n \rfloor \cdot n$ mediante un umbral precalculado $N_{rej}$ que esta definido como 
+\begin{equation}
+N_{rej}=\lfloor 2^{24}/n\rfloor\cdot n=949\cdot17669=16\,767\,881
+\end{equation}
+
+En los casos de un candidato exitoso la posición $p$ sera igual a $u$ mod $n$.
+
+Dado que este muestreo realiza tanto rechazo por sesgo modular como rechazo por colisión (posición repetida), es totalmente probabilístico en su consumo de palabras y tiempo de ejecución ya que el número de iteraciones depende de cuántas candidatos sean descartados.
+
+\subsection{Muestreo por reducción modular directa}
+Genera un vector binario disperso $v \in \mathcal{R}_{\omega_r = \omega_e}$ realizando un número fijo y determinista de extracciones del flujo XOF y con peso de Hamming exactamente igual a $\omega_r = \omega_e$. Se basa en una variante en tiempo constante del algoritmo de Fisher-Yates parcial.
+
+En lugar de descartar candidatos y repetir iteraciones, extrae exactamente $\omega_r = \omega_e$ palabras de 32 bits. En cada paso $i$, calcula la posición candidata aplicando directamente una reducción modular sobre el tamaño del subintervalo restante $(n - i)$ de la siguiente manera:
+
+\begin{equation}
+\text{pos}_i = i + \big(\text{rand\_u32}[i] \text{ mod } (n - i)\big)
+\end{equation}
+
+Esto asegura la ejecución completa del muestreo de las $\omega_r = \omega_e$ posiciones en tiempo estrictamente constante y con un ancho de banda fijo de SHAKE256, la finalidad de este diseño es proteger la semilla efímera $\theta$ frente a ataques de temporización o de análisis de consumo.
+
+Cabe mencionar que la operación mod$(n-1)$ y la ausencia de rechazo introduce un sesgo estadístico residual muy pequeño respecto a la distribución uniforme ideal sobre $\mathcal{R}_{\omega_r = \omega_e}$. Esto es abordado formalmente en la prueba de seguridad IND-CCA2 de HQC descrito en la sección 6.2.3: \textit{Security proof with non uniform randomness sampling} de \cite{HQC} demostrando que su impacto es despreciable.
+
+Este muestreo se emplea en la etapa de encriptado durante el encapsulado y en el re-cifrado durante la fase de desencapsulación para generar los vectores de ruido efímeros $(r_1, r_2, e)$ derivados de la semilla secreta $\theta$.
+
+\subsubsection{Resolución de colisiones en el muestreo modular}
+El muestreo modular esta compuesto en dos etapas secuenciales: primero genera las $\omega_r= \omega_e$ coordenadas candidatas como se describió anteriormente y luego ejecuta una fase de verificación de duplicados recorriendo el arreglo de arriba hacia abajo ($i = \omega_r - 1$ hasta $0$):
+\begin{equation}
+    \text{si } \text{supp}[i] = \text{supp}[j] \text{ para algún } j \in \{i + 1, \dots, \omega_r - 1\}, \quad \text{entonces } \text{supp}[i] \leftarrow i.
+\end{equation}
+
+El sentido inverso garantiza matemáticamente que no se produzcan colisiones secundarias tras una sustitución. Por construcción, toda coordenada $\text{supp}[j]$ ubicada a la derecha de $i$ ($j > i$) satisface $\text{supp}[j] \ge j > i$, tanto si conserva su valor original como si fue reemplazada por $j$ en una iteración previa. En consecuencia, cuando $\text{supp}[i]$ colisiona con algún $\text{supp}[j]$ ($j > i$), asignarle el valor $i$ asegura que $\text{supp}[i]$ sea estrictamente menor que todos los elementos ya consolidados en $\text{supp}[i+1 \dots \omega_r-1]$, impidiendo que vuelva a coincidir con ninguno de ellos.
+
+Por el contrario, un recorrido ascendente ($i = 0 \to \omega_r - 1$) podría fallar, ya que una coordenada previa $\text{supp}[j]$ ($j < i$) pudo haber tomado legítimamente el valor $i \in \{j, \dots, n-1\}$, provocando una nueva colisión al ejecutar $\text{supp}[i] \leftarrow i$.
 
 \section{Estado del arte}
