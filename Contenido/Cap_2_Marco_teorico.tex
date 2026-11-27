@@ -1,0 +1,114 @@
+\chapter{MARCO TEÓRICO}
+
+\section{Criptografía postcuántica (PQC) y KEM}
+
+\section{Criptografía basada en códigos}
+
+\section{El esquema HQC}
+
+\section{PRIMITIVAS SIMÉTRICAS (SHA-3, SHAKE, FUNCIÓN ESPONJA)}
+
+FIPS 202 es el estándar criptográfico del NIST que define la familia SHA-3 sobre datos binarios: cuatro funciones hash (SHA3-224, SHA3-256, SHA3-384 y SHA3-512) y dos funciones de salida extensible, SHAKE128 y SHAKE256 \cite{NIST_FIPS_202}.
+Las seis funciones comparten la misma estructura, la construcción esponja, dado que se pueden ver como modos de operación de una única permutación, \textsc{Keccak}-p[1600,24] \cite{Keccak}.
+
+El diseño tiene dos niveles:
+\begin{enumerate}
+  \item \textbf{La permutación} \textsc{Keccak}-p[$b$, $n_r$], construida a partir de cinco
+        funciones de paso $\theta,\rho,\pi,\chi,\iota$ que se iteran $n_r$ veces.
+  \item \textbf{La construcción esponja}, que convierte la permutación en una función con entrada y salida de longitud arbitraria mediante \emph{absorción} (entrada) y \emph{exprimido} (salida).
+\end{enumerate}
+
+\begin{table}[H]
+\centering\footnotesize
+\begin{tabular}{lcccccl}
+\toprule
+Función & $c$ (bits) & $r$ (bits) & $r$ (bytes) & $r/64$ & Sufijo $M\|\cdot$ & Salida \\
+\midrule
+SHA3-256 & 512  & 1088 & 136 & 17 & \texttt{01}   & 256 bits \\
+SHA3-512 & 1024 & 576  & 72  & 9  & \texttt{01}   & 512 bits \\
+SHAKE128 & 256  & 1344 & 168 & 21 & \texttt{1111} & $d$ bits arbitrario \\
+SHAKE256 & 512  & 1088 & 136 & 17 & \texttt{1111} & $d$ bits arbitrario \\
+\bottomrule
+\end{tabular}
+\caption{Parámetros de las cuatro instancias implementadas en hardware para HQC. Capacidades y sufijos según \cite{NIST_FIPS_202}; $r = 1600 - c$.}
+\label{tab:modos_sha3}
+\end{table}
+
+En todos los casos de la Tabla~\ref{tab:modos_sha3} el rate es múltiplo de 64 bits, es decir, un número entero de lanes. Esa propiedad es la que permite que la implementación hardware trabaje por lanes de 64 bits.
+
+\subsection{La permutación \textsc{Keccak}-f[b,$\boldsymbol{n_r}$]}
+El estado Keccak se organiza como una matriz de $5 \times 5$ palabras de 64 bits, conviene describirlo como un arreglo tridimensional $A[5][5][64]$ para $b = 1600$. La permutación aplica $n_r = 24$ rondas, \textsc{Keccak}-$p[b,n_r]$, dado un estado $A$ y un indice de ronda $i_r$, la función $Rnd$ resulta de aplicar las cinco funciones:
+\begin{equation}
+  \mathrm{Rnd}(A,i_r) \;=\; \iota\big(\chi(\pi(\rho(\theta(A)))),\,i_r\big).
+  \label{eq:cinco_funciones}
+\end{equation}
+Las funciones ordenadas son: $\theta$ (difusión por columnas), $\rho$ (rotaciones), $\pi$ (reordenamiento de posiciones), $\chi$ (única operación no lineal) e $\iota$ (constante de ronda). Cabe mencionar que dicha permutación solo usa XOR, AND, NOT y rotaciones, lo que la hace eficiente y muy adecuada para hardware, y fácil de proteger frente a ataques por canal lateral.
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.6\linewidth]{Figuras/keccak_functions.png}
+  \caption{Flujo de las cinco funciones de Keccak durante una ronda.}
+  \label{fig:keccak_functions}
+\end{figure}
+
+\subsection{Función esponja}
+La familia SHA-3 se fundamenta en la construcción $\text{SPONGE}[f, \text{pad}, r]$, un modelo iterativo que transforma entradas de longitud arbitraria en salidas de longitud $d$ bits mediante una permutación de ancho fijo $b$. En FIPS~202, el estado interno de $b = 1600\text{ bits}$ se particiona en dos regiones ($b = r + c$):
+
+\begin{itemize}
+    \item \textbf{Tasa (\emph{bitrate}, $r$):} Bits del estado que interactúan directamente con la entrada y la salida; determina la velocidad de procesamiento por bloque.
+    \item \textbf{Capacidad ($c$):} Bits internos aislados que no se combinan con la entrada ni se exponen en la salida; establece el margen de seguridad criptográfica, equivalente a $c/2$ bits frente a colisiones y preimagen.
+\end{itemize}
+
+Antes de procesar el mensaje $M$, se concatena un sufijo de separación de dominio que corresponde a \texttt{01} para SHA-3 o \texttt{1111} para SHAKE como se menciono en la Tabla \ref{tab:modos_sha3}, seguido del relleno multi-tasa $\text{pad}10^*1$, dividiendo el resultado en bloques $P_i$ de $r$ bits. La función opera en dos fases:
+
+\begin{enumerate}
+    \item \textbf{Absorción (\emph{Absorbing}):} Cada bloque $P_i$ se combina mediante XOR con los primeros $r$ bits del estado y se aplica la permutación $f$:
+    \[
+        S \leftarrow f\big(S \oplus (P_i \parallel 0^c)\big).
+    \]
+    \item \textbf{Exprimido (\emph{Squeezing}):} Se extraen los primeros $r$ bits del estado como salida. En el caso de SHAKE, cuando $d$ (longitud deseada de la salida) $> r$, se aplica iterativamente $S \leftarrow f(S)$ concatenando cada salida hasta truncar el flujo de salida $Z$ a $d$ bits.
+\end{enumerate}
+La construcción esponja se ilustra en la Figura \ref{fig:sponge} a continuación, tomada de \cite{sponge_functions}.
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.7\linewidth]{Figuras/sponge.png}
+  \caption{Construcción esponja $Z = SPONGE[f,pad,r](M,l)$ }
+  \label{fig:sponge}
+\end{figure}
+
+\subsection{Rol dentro de HQC}
+En HQC, toda la capa de criptografía simétrica auxiliar se unifica exclusivamente sobre el estándar NIST FIPS 202 (\texttt{SHA3-256}, \texttt{SHA3-512} y \texttt{SHAKE256}) \cite{NIST_FIPS_202,HQC}. Esta decisión de diseño permite reutilizar un único núcleo de permutación $\text{KECCAK-}p[1600, 24]$ en todas las etapas del criptosistema, reduciendo la inferencia de memoria y el consumo de área en hardware. Dentro del protocolo, estas primitivas cumplen tres funciones esenciales:
+
+\begin{itemize}
+    \item \textbf{Muestreo determinista y expansión (\texttt{SHAKE256}):} Opera como función de salida extensible (XOF) para expandir semillas cortas hacia flujos pseudoaleatorios que construyen el vector público $h$ y muestrean de forma determinista los vectores dispersos de peso de Hamming fijo ($x, y, r_1, r_2, e$).
+    \item \textbf{Derivación de subsemillas y aleatoriedad (\texttt{SHA3-512}):} Divide la semilla privada maestra durante la generación de claves (función $\mathcal{I}$) y deriva la aleatoriedad determinista $\theta$ requerida en el cifrado y re-cifrado (función $\mathcal{G}$).
+    \item \textbf{Integridad y seguridad IND-CCA2 (\texttt{SHA3-256}):} Vincula la clave pública mediante su resumen criptográfico (función $\mathcal{H}$) y deriva tanto la clave compartida $K$ como la clave de rechazo implícito ante textos cifrados inválidos (función $\mathcal{J}$), sustentando la transformada de Fujisaki-Okamoto ($\text{FO}^{\not\perp}$).
+\end{itemize}
+
+\subsection{Separación de dominios en HQC}
+Para garantizar que las distintas llamadas a las primitivas simétricas de HQC actúen como oráculos aleatorios independientes sin riesgo de colisiones cruzadas, la especificación anexa un \textbf{byte separador de dominio} al final de cada entrada antes de aplicar el sufijo y relleno de FIPS 202 \cite{HQC}, completándose la capa simétrica con las funciones hash resumidas en la Tabla \ref{tab:hqc_domains}.
+
+\begin{table}[H]
+\centering
+\caption{Separación de dominios de las primitivas FIPS 202 en HQC \cite{HQC}.}
+\label{tab:hqc_domains}
+\footnotesize
+\begin{tabular}{lccl}
+\toprule
+Función & Primitiva & Byte & Propósito en HQC \\ \midrule
+$\text{PRNG}$ & \texttt{SHAKE256} & \texttt{0x00} & Generación de semillas aleatorias internas \\
+$\text{SeedExpander}$ (XOF) & \texttt{SHAKE256} & \texttt{0x01} & Muestreo determinista de vectores ($h, x, y, r_1, r_2, e$) \\
+$\mathcal{I}$ & \texttt{SHA3-512} & \texttt{0x02} & Expansión de la semilla privada en \texttt{KeyGen} \\
+$\mathcal{G}$ & \texttt{SHA3-512} & \texttt{0x03} & Derivación de aleatoriedad $\theta$ en \texttt{Encaps}/\texttt{Decaps} \\
+$\mathcal{H}$ & \texttt{SHA3-256} & \texttt{0x04} & Resumen (\emph{hash}) de la clave pública ($\text{pk}$) \\
+$\mathcal{J}$ & \texttt{SHA3-256} & \texttt{0x05} & Derivación de la clave compartida $K$ y rechazo implícito \\ \bottomrule
+\end{tabular}
+\end{table}
+
+\section{Aritmetica en el anillo (multiplicacion polinomial)}
+
+\section{Códigos correctores de errores (RM, RS y concatenación)}
+
+\section{Muestreo}
+
+\section{Estado del arte}
