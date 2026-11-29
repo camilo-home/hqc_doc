@@ -1,0 +1,12 @@
+\contentsline {algorithm}{\numberline {1}{\ignorespaces \textsc {SampleVect} (nivel algor\'itmico)\relax }}{8}{algorithm.1}%
+\contentsline {algorithm}{\numberline {2}{\ignorespaces \textsc {SampleVect} orientado a palabras de 64 bits\relax }}{8}{algorithm.2}%
+\contentsline {algorithm}{\numberline {3}{\ignorespaces \textsc {SampleFixedWeightRej}\relax }}{10}{algorithm.3}%
+\contentsline {algorithm}{\numberline {4}{\ignorespaces Reducci\'on de Barrett de $u<2^{24}$ m\'odulo $n$\relax }}{11}{algorithm.4}%
+\contentsline {algorithm}{\numberline {5}{\ignorespaces \textsc {SampleFixedWeightMod}\relax }}{12}{algorithm.5}%
+\contentsline {algorithm}{\numberline {6}{\ignorespaces FSM de \texttt {sample\_vect}\relax }}{17}{algorithm.6}%
+\contentsline {algorithm}{\numberline {7}{\ignorespaces FSM de \texttt {samplefxwtrej}\relax }}{23}{algorithm.7}%
+\contentsline {algorithm}{\numberline {8}{\ignorespaces FSM de \texttt {samplefxwtmod}\relax }}{32}{algorithm.8}%
+\contentsline {algorithm}{\numberline {9}{\ignorespaces Modelo de \texttt {position\_mem} y \texttt {ram64\_sdp} (1 escritura + 1 lectura, latencia 1)\relax }}{39}{algorithm.9}%
+\contentsline {algorithm}{\numberline {10}{\ignorespaces Modelo de \texttt {ram64\_tdp} (doble puerto verdadero, lectura antes de escritura)\relax }}{39}{algorithm.10}%
+\contentsline {algorithm}{\numberline {11}{\ignorespaces Consulta y marca (\emph {test-and-set}) del bitmap\relax }}{39}{algorithm.11}%
+\contentsline {algorithm}{\numberline {12}{\ignorespaces Limpieza del bitmap con lectura de \texttt {position\_mem}\relax }}{39}{algorithm.12}%

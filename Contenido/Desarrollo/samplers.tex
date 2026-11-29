@@ -1,0 +1,94 @@
+\section{Muestreadores de vectores}
+Esta sección describe la implementación en VHDL de los muestreadores de vectores utilizados por HQC.
+Para cada módulo se presentan: interfaz (genéricos y puertos), constantes derivadas, FSM, ruta de
+datos, temporización, recursos y, de forma explícita, las decisiones de diseño y configuraciones de
+VHDL que hacen que el módulo funcione correctamente y se sintetice como se espera.
+
+Los tres módulos de muestreo comparten un mismo esquema de interacción con el generador pseudoaleatorio (SHAKE256), así como reglas comunes de alineación de bits y su consumo. Con el propósito de evitar repeticiones en la descripción particular de cada unidad, a continuación se establecen los criterios transversales que rigen su funcionamiento antes de abordar cada diseño por separado.
+
+\subsection{Características compartidas}
+Los tres muestreadores consumen bytes de un XOF (SHAKE256) inicializado con una semilla. Se modela como un flujo $B=b_0,b_1,b_2,\dots$ de bytes que se supone uniforme e independiente. La especificación es clara en usar una regla de consumo donde, independiente de la cantidad $\ell$ de bytes requeridos, se avance el flujo hasta el siguiente múltiplo de 8 bytes, sin embargo, por la construcción de la interfaz del modulo SHA-3, la lectura se realiza en palabras de 64 bits.
+
+\noindent\textbf{definición. }(Consumo alineado). Una lectura de $\ell$ bytes consume $8\lceil \ell/8\rceil$ bytes del flujo. Los $8\lceil \ell/8\rceil-\ell$ bytes de relleno se descartan.
+
+\begin{table}[H]
+\centering
+\footnotesize
+\caption{Consumo del flujo XOF por muestreador (HQC-128).}\label{tab:consumo}
+\begin{tabular}{l r r r l}
+\toprule
+Módulo & Bytes útiles & Palabras de 64 b & Relleno & Variabilidad \\
+\midrule
+\texttt{sample\_vect} & 2209 & 277 & 7 bytes & fijo \\
+\texttt{samplefxwtmod} ($4\omega_r$) & 300 & 38 & 4 bytes & fijo \\
+\texttt{samplefxwtrej} ($3\omega$ por lote) & 198 & 25 por lote & 2 bytes por lote & dependiente de los datos \\
+\bottomrule
+\end{tabular}
+\end{table}
+Con el propósito de estandarizar el acoplamiento con el generador pseudoaleatorio, los tres muestreadores implementan exactamente la misma interfaz de entrada desde el bloque XOF, lo que permite conectarlos a una única instancia compartida de SHAKE256 mediante un esquema uniforme de control y multiplexación sin requerir lógica de adaptación adicional.
+\begin{table}[htbp]
+\centering
+\footnotesize
+\caption{Señales de la interfaz con el XOF, vistas desde el muestreador.}\label{tab:if-xof}
+\begin{tabular}{l l r l}
+\toprule
+Se\~nal & Sentido & Bits & Descripción \\
+\midrule
+\sig{din} / \sig{shake_din} & Entrada & 64 & palabra del flujo; byte 0 en los bits $[7:0]$ \\
+\sig{din_valid} / \sig{shake_valid} & Entrada & 1 & el XOF tiene una palabra disponible \\
+\sig{din_ready} / \sig{shake_ready} & Salida & 1 & el muestreador acepta una palabra \\
+\bottomrule
+\end{tabular}
+\end{table}
+\noindent\textbf{Regla de transferencia. } Una palabra se transfiere en el flanco de reloj en que \sig{valid}$=$\sig{ready}$=\texttt{'1'}$. Ninguna de las partes puede retirar la se\~nal antes de la transferencia en los m\'odulos que mantienen \sig{ready} a nivel alto mientras esperan el estado \texttt{S\_RUN} o \texttt{S\_GET}.
+
+
+\subsection{Módulo \sig{sample\_vect}}
+Este bloque es el encargado de muestrear vectores densos de distribución uniforme y longitud fija, ademas de controlar el almacenamiento de dicho vector en una memoria dedicada.
+\begin{table}[htbp]
+\centering
+\caption{Generics de \texttt{sample\_vect}.}\label{tab:g-vect}
+\begin{tabular}{l l r l}
+\toprule
+Generic & Tipo & Defecto & Restricción \\
+\midrule
+\sig{N} & integer & 17669 & longitud del vector en bits \\
+\sig{N_SZ} & integer & 2209 & debe valer $\lceil N/8\rceil$ \\
+\sig{ADDR_W} & integer & 9 & $2^{\texttt{ADDR\_W}}\ge\lceil N_{SZ}/8\rceil=277$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table}[htbp]
+\centering
+\caption{Puertos de \texttt{sample\_vect}.}\label{tab:p-vect}
+\begin{tabular}{l l r l}
+\toprule
+Puerto & Sentido & Bits & Descripci\'on \\
+\midrule
+\sig{clk}, \sig{rst} & in & 1 & reloj y reset s\'incrono \\
+\sig{start} & in & 1 & pulso de inicio \\
+\sig{din}, \sig{din_valid}, \sig{din_ready} & in/in/out & 64/1/1 & interfaz con el XOF \\
+\sig{wr_en} & out & 1 & escritura en la BRAM (registrada) \\
+\sig{wr_addr} & out & 9 & direcci\'on de palabra, 0 a 276 (registrada) \\
+\sig{wr_data} & out & 64 & palabra enmascarada (registrada) \\
+\sig{sample_done} & out & 1 & pulso de fin; la BRAM ya est\'a completa \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsubsection{FSM}
+\begin{table}[H]
+\centering
+\caption{Estados de \texttt{sample\_vect}.}\label{tab:fsm-vect}
+\begin{tabular}{l l l l}
+\toprule
+Estado & Salidas & Acci\'on & Siguiente \\
+\midrule
+\texttt{S\_IDLE} & \sig{din_ready=0} & si \sig{start}: $k\leftarrow0$ & \texttt{S\_RUN} \\
+\texttt{S\_RUN} & \sig{din_ready=1} & si \sig{din_valid}: \sig{wr_en_r<=1}, \sig{wr_addr_r<=k}, \sig{wr_data_r<=mask64(din,k)} & \texttt{S\_FLUSH} si $k=276$; si no $k\leftarrow k+1$ \\
+\texttt{S\_FLUSH} & -- & la \'ultima escritura se produce en este ciclo & \texttt{S\_DONE} \\
+\texttt{S\_DONE} & \sig{sample_done=1} & pulso de un ciclo & \texttt{S\_IDLE} \\
+\bottomrule
+\end{tabular}
+\end{table}

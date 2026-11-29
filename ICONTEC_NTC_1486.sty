@@ -1,0 +1,218 @@
+\ProvidesPackage{ICONTEC_NTC_1486}
+
+\usepackage{lipsum}
+\usepackage[T1]{fontenc}
+\usepackage[letterpaper]{geometry}
+
+% Márgenes actuales (2 cm). Si tu reglamento exige NTC 1486 estricto, cambia a:
+% lmargin=3cm, rmargin=2cm, tmargin=3cm, bmargin=3cm, footskip=1cm
+\geometry{
+    rmargin=2cm,
+    lmargin=2cm,
+    tmargin=2cm,
+    bmargin=2cm
+}
+
+% Interlineado 1.0 y párrafos ICONTEC (sin sangría, 1 línea en blanco entre párrafos)
+\usepackage{setspace}
+\singlespacing
+\setlength{\parskip}{\baselineskip}
+\usepackage{indentfirst}
+
+% Figuras y tablas
+\usepackage{float}
+\usepackage[section]{placeins}
+\usepackage{graphicx}
+\usepackage{adjustbox}
+\usepackage{caption}
+\usepackage{subcaption}
+\usepackage{enumitem}
+\usepackage{tabularx}
+\newlist{tabitemize}{itemize}{1}
+\setlist[tabitemize]{
+  label=,
+  leftmargin=*,
+  topsep=10pt,
+  partopsep=0pt,
+  parsep=0pt,
+  itemsep=2pt,
+  before=\vspace{-\baselineskip},
+  after=\vspace{-\baselineskip}
+}
+\usepackage{etoolbox}
+\pretocmd{\subsubsection}{\FloatBarrier}{}{}
+
+% Formato ICONTEC para títulos de tablas y figuras
+\captionsetup[table]{labelsep=period, justification=raggedright, singlelinecheck=false, font=normalfont}
+\captionsetup[figure]{labelsep=period, justification=centering, singlelinecheck=false, font=normalfont}
+
+% Matemáticas
+\usepackage{physics}
+\usepackage{amsmath}
+\usepackage{amsthm}
+\usepackage{amssymb}
+
+% Tablas
+\usepackage{array}
+\usepackage{longtable}
+\usepackage{booktabs}
+\usepackage{multirow}
+\usepackage{makecell}
+\usepackage[table,xcdraw]{xcolor}
+\usepackage{colortbl}
+
+% Otros
+\usepackage{ragged2e}
+\usepackage{verbatim}
+\usepackage{tikz}
+\usepackage{pifont}
+\usepackage{schemata}
+\usepackage{comment}
+\usepackage{pdflscape}
+\usepackage{afterpage}
+\usepackage{footnote}
+\usepackage{etoolbox}
+\usepackage{tocvsec2}
+%\usepackage[ruled,vlined,linesnumbered,spanish]{algorithm2e}
+\usepackage{csquotes}
+\usepackage{listings}
+\usepackage{algorithm}
+\usepackage{algpseudocode}   % del paquete algorithmicx
+\usepackage{tikz}
+\usetikzlibrary{automata, positioning, arrows.meta}
+
+% Redefinición para algoritmos en español
+\floatname{algorithm}{Algoritmo}
+
+
+% Idioma y nombres de listas según ICONTEC (NTC 1486)
+\usepackage[spanish,es-tabla]{babel}
+\selectlanguage{spanish}
+\spanishdecimal{.}
+
+\addto\captionsspanish{%
+  \renewcommand{\contentsname}{CONTENIDO}%
+  \renewcommand{\listfigurename}{LISTA DE FIGURAS}%
+  \renewcommand{\listtablename}{LISTA DE TABLAS}%
+}
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+%%%   Definición inicial de los campos
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\newcommand{\UVtitulo}{Título del documento}
+\newcommand{\UVdoc}{Tesis}
+\newcommand{\UVautor}{Nombre completo}
+\newcommand{\UVprograma}{Doctorado}
+\newcommand{\UVgrado}{Doctor of Philosophy}
+\newcommand{\UVdireccion}{Directores}
+\newcommand{\UVdirector}{Nombre de Director}
+\newcommand{\UVcodireccion}{Codirector}
+\newcommand{\UVcodirector}{Nombre de coDirector}
+\newcommand{\UVdep}{Escuela o Departamento}
+\newcommand{\UVfac}{Facultad de PASCUAL}
+\newcommand{\UVciudad}{Ciudad de entrega}
+\newcommand{\UVmes}{MES}
+\newcommand{\UVano}{XXXX}
+\newcommand{\UVAsesoria}{Asesoria}
+\newcommand{\UVAsesor}{Asesor}
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+%%%   Jerarquía de títulos ICONTEC (titlesec)
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\usepackage[explicit]{titlesec}
+
+
+% Numeración e índice hasta el 4.º nivel (1.1.1.1 -> \subsubsection en report)
+\setcounter{secnumdepth}{3}
+\setcounter{tocdepth}{3}
+
+% 1.º NIVEL (\chapter): 1. MAYÚSCULA SOSTENIDA (centrado)
+\titleformat{\chapter}[block]
+  {\normalfont\large\bfseries\centering}
+  {\thechapter.}
+  {0.5em}
+  {\MakeUppercase{#1}}
+\titlespacing*{\chapter}{0pt}{0pt}{10pt}
+
+% 2.º NIVEL (\section): 1.1 MAYÚSCULA SOSTENIDA (izquierda)
+\titleformat{\section}[block]
+  {\normalfont\normalsize\bfseries}
+  {\thesection}
+  {0.5em}
+  {\MakeUppercase{#1}}
+\titlespacing*{\section}{0pt}{12pt}{0pt}
+
+% 3.º NIVEL (\subsection): 1.1.1 Tipo oración. Texto seguido
+\titleformat{\subsection}
+  {\normalfont\normalsize\bfseries}
+  {\thesubsection}
+  {0.5em}
+  {#1}
+\titlespacing*{\subsection}{0pt}{12pt}{0pt}
+
+% 4.º NIVEL (\subsubsection): 1.1.1.1 Tipo oración. Texto seguido
+\titleformat{\subsubsection}[runin]
+  {\normalfont\normalsize\bfseries}
+  {\thesubsubsection}
+  {0.5em}
+  {#1}
+  [.]
+\titlespacing*{\subsubsection}{0pt}{10pt}{0.5em}
+
+% 5.º NIVEL (\paragraph): Sin numeración, tipo oración. Texto seguido
+\titleformat{\paragraph}[runin]
+  {\normalfont\normalsize\bfseries}
+  {}
+  {0pt}
+  {#1}
+  [.]
+\titlespacing*{\paragraph}{0pt}{2\baselineskip}{0.5em}
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+%%%   Personalización de Tabla de Contenido (tocloft)
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+% La opción [titles] delega el estilo de los títulos TOC/LOF/LOT a titlesec,
+% evitando errores con \MakeUppercase y manteniendo el centrado ICONTEC.
+\usepackage[titles]{tocloft}
+
+\renewcommand{\cftchapfont}{\normalfont\bfseries}
+\renewcommand{\cftchappagefont}{\normalfont\bfseries}
+\renewcommand{\cftsecfont}{\normalfont}
+\renewcommand{\cftsecpagefont}{\normalfont}
+\renewcommand{\cftpartfont}{\normalfont}
+\renewcommand{\cftpartpagefont}{\normalfont}
+
+\renewcommand{\cftpartleader}{\cftdotfill{\cftdotsep}}
+\renewcommand{\cftchapleader}{\cftdotfill{\cftdotsep}}
+\renewcommand{\cftchapaftersnum}{.}
+
+% Ajuste limpio de espacio entre capítulos en LOF y LOT
+\preto\figure{%
+  \ifnum\value{figure}=0\addtocontents{lof}{\vskip-10pt}\fi
+}
+\preto\table{%
+  \ifnum\value{table}=0\addtocontents{lot}{\vskip-10pt}\fi
+}
+\preto\section{%
+  \ifnum\value{section}=0\addtocontents{toc}{\vskip+10pt}\fi
+}
+
+% Anexos
+\usepackage[titletoc]{appendix}
+
+% Navegación (siempre al final del preámbulo)
+\usepackage{url}
+\usepackage{breakcites}
+\usepackage[hidelinks]{hyperref}
+
+\newcommand{\sig}[1]{\texttt{\detokenize{#1}}}
+\newcommand{\hasta}{\textbf{hasta}}
+\newcommand{\descendiendo}{\textbf{descendiendo hasta}}
+\newcommand{\OR}{\mathbin{\mathrm{OR}}}
+\newcommand{\AND}{\mathbin{\mathrm{AND}}}
+\newcommand{\F}{\mathbb{F}}
+\newcommand{\Z}{\mathbb{Z}}
+\newcommand{\wt}{\omega}
+\newcommand{\NREJ}{N_{\mathrm{rej}}}
+\newcommand{\Nbar}{N_{32}}
+\newcommand{\nota}[1]{\par\smallskip\noindent\textbf{Nota.} #1\par\smallskip}

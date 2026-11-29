@@ -1,0 +1,1566 @@
+% =====================================================================
+% Contenido de los capitulos "Marco teorico" y "Desarrollo hardware".
+% Sin preambulo: se inserta con \input{...} dentro de un documento con
+% clase que tenga \chapter (report/book). Paquetes usados:
+%   amsmath, amssymb, booktabs, tabularx, array, float, graphicx,
+%   listings, algorithm, algpseudocode
+% Las palabras clave de los algoritmos quedan en ingles (valores por defecto
+% de algpseudocode). Las figuras son \includegraphics de fig_*.pdf.
+% =====================================================================
+
+%=====================================================================
+\chapter{Marco te\'orico}\label{cap:teoria}
+%=====================================================================
+
+Este cap\'itulo describe, con independencia de la implementaci\'on, las funciones que realizan los m\'odulos de muestreo de HQC y los modelos de memoria sobre los que se apoyan. Cada secci\'on termina con las propiedades que el cap\'itulo de hardware (Cap.~\ref{cap:hw}) debe preservar: uniformidad de la distribuci\'on, cantidad exacta de bytes consumidos del XOF y representaci\'on de la salida.
+
+\paragraph{Nota.} Las equivalencias con la referencia en Python (\texttt{hqc128.py}) y con el c\'odigo de referencia de HQC se toman de los comentarios de los m\'odulos VHDL. Conviene contrastarlas con la especificaci\'on de HQC que se cite en la tesis, en especial el orden de lectura del XOF y las constantes.
+
+%---------------------------------------------------------------------
+\section{Contexto y notaci\'on}
+%---------------------------------------------------------------------
+
+HQC trabaja en el anillo $R=\mathbb{F}_2[X]/(X^n-1)$ con $n$ primo. Un elemento es un polinomio $v=\sum_{i=0}^{n-1}v_iX^i$ con $v_i\in\{0,1\}$, que se identifica con el vector $(v_0,\dots,v_{n-1})\in\mathbb{F}_2^n$. El peso de Hamming $\mathrm{wt}(v)$ es el n\'umero de coeficientes distintos de cero. Como $X^n\equiv 1$, los coeficientes de grado $\ge n$ se pliegan sobre los de grado bajo, y por eso los bits con \'indice $\ge n$ deben ser cero en la representaci\'on f\'isica.
+
+\begin{table}[H]
+\centering
+\caption{Par\'ametros de HQC-128 usados por los m\'odulos.}\label{tab:params}
+\begin{tabularx}{\linewidth}{@{}l l r >{\raggedright\arraybackslash}X@{}}
+\toprule
+S\'imbolo & Generic VHDL & Valor & Significado \\
+\midrule
+$n$ & \texttt{N} & 17669 & longitud de los vectores (primo) \\
+$\lceil n/8\rceil$ & \texttt{N\_SZ} & 2209 & bytes por vector denso \\
+$W=\lceil 2209/8\rceil$ & \texttt{WORDS64} & 277 & palabras de 64 bits por vector denso \\
+$n \bmod 8$ & \texttt{TAIL} & 5 & bits v\'alidos del \'ultimo byte \\
+$\omega$ & \texttt{WT} (rej) & 66 & peso de $x$ e $y$ \\
+$\omega_r=\omega_e$ & \texttt{WT} (mod) & 75 & peso de $r_1$, $r_2$ y $e$ \\
+$N_{32}=\lfloor 2^{32}/n\rfloor$ & \texttt{N\_32} & 243079 & constante de Barrett \\
+${N_{\mathrm{rej}}}=\lfloor 2^{24}/n\rfloor\, n$ & \texttt{N\_REJ} & 16\,767\,881 & umbral de rechazo ($949\cdot n$) \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Representaciones de un vector}
+
+\begin{table}[H]
+\centering
+\caption{Representaciones usadas en el dise\~no.}\label{tab:repr}
+\begin{tabularx}{\linewidth}{@{}l >{\raggedright\arraybackslash}X >{\raggedright\arraybackslash}X@{}}
+\toprule
+ & Densa & Dispersa (soporte) \\
+\midrule
+Contenido & $n$ bits empaquetados & lista de $\omega$ posiciones distintas \\
+Almacenamiento & 277 palabras de 64 bits (\texttt{ram64\_sdp}) & $\omega$ palabras de 15 bits (\texttt{position\_mem}) \\
+Correspondencia & bit $i$ = bit $(i \bmod 64)$ de la palabra $\lfloor i/64\rfloor$ & posici\'on $p$ = coeficiente $X^p$ no nulo \\
+Uso t\'ipico & $h$, $s$, $u$ y resultados de productos & $x$, $y$, $r_1$, $r_2$, $e$ \\
+Producto con un denso & multiplicador denso--denso & $\omega$ rotaciones y XOR: $h\cdot y=\bigoplus_{p\in\mathrm{supp}(y)}X^ph$ \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Una posici\'on se codifica en 15 bits porque $2^{15}=32768>n-1=17668$. Este ancho es espec\'ifico de HQC-128: los niveles con $n>32768$ requieren 16 bits.
+
+%---------------------------------------------------------------------
+\section{El XOF como fuente de aleatoriedad}\label{sec:xof}
+%---------------------------------------------------------------------
+
+Los tres muestreadores consumen bytes de un XOF (SHAKE256) inicializado con una semilla. Se modela como un flujo $B=b_0,b_1,b_2,\dots$ de bytes que se supone uniforme e independiente. Se leen en trozos mediante \texttt{xof\_get\_bytes}$(\ell)$, que devuelve $\ell$ bytes pero avanza el flujo hasta el siguiente m\'ultiplo de 8 bytes: la lectura se realiza en palabras de 64 bits.
+
+\paragraph{Definici\\'on (Consumo alineado).}
+Una lectura de $\ell$ bytes consume $8\lceil \ell/8\rceil$ bytes del flujo. Los $8\lceil \ell/8\rceil-\ell$ bytes de relleno se descartan.
+
+
+Como un mismo flujo alimenta a varios consumidores en secuencia (por ejemplo $y\to x$ o $r_2\to e\to r_1$), \emph{el siguiente consumidor solo ve los bytes correctos si cada muestreador consume exactamente lo mismo que la referencia}. Esta propiedad, y no la uniformidad, es la que determina buena parte de la l\'ogica de control del hardware (estado \texttt{S\_DRAIN}, descarte del relleno, etc.).
+
+\begin{table}[H]
+\centering
+\caption{Consumo del flujo XOF por muestreador (HQC-128).}\label{tab:consumo}
+\begin{tabularx}{\linewidth}{@{}l r r r l@{}}
+\toprule
+M\'odulo & Bytes \'utiles & Palabras de 64 b & Relleno & Variabilidad \\
+\midrule
+\texttt{sample\_vect} & 2209 & 277 & 7 B & fijo \\
+\texttt{samplefxwtmod} ($4\omega_r$) & 300 & 38 & 4 B & fijo \\
+\texttt{samplefxwtrej} ($3\omega$ por lote) & 198 & 25 por lote & 2 B por lote & depende de los datos \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\paragraph{Orden de bytes.} El byte $b_0$ del flujo ocupa los bits $[7:0]$ de la primera palabra de 64 bits (\emph{little-endian} entre bytes de una palabra). Dos convenciones dependen de ello: el vector denso se escribe con el bit $i$ en la posici\'on $(i\bmod 64)$ de la palabra $\lfloor i/64\rfloor$, y los enteros de 32 bits del muestreador por m\'odulo se leen con el byte menos significativo primero. En cambio, los candidatos de 3 bytes del muestreador por rechazo son \emph{big-endian}: el primer byte del flujo es el m\'as significativo.
+
+\paragraph{Tasa del XOF.} SHAKE256 tiene tasa de 1088 bits, es decir 136 bytes o 17 palabras de 64 bits por cada permutaci\'on de Keccak. Entre dos bloques de 17 palabras hay un hueco de al menos la latencia de una permutaci\'on, de modo que, en la pr\'actica, el ritmo del XOF y no el del muestreador fija el tiempo total (Sec.~\ref{sec:latencias}).
+
+%---------------------------------------------------------------------
+\section{Muestreo uniforme de un vector denso}\label{sec:t-vect}
+%---------------------------------------------------------------------
+
+\paragraph{Objetivo.} Obtener $v\in R$ uniforme, es decir, $n$ bits independientes con $\Pr[v_i=1]=1/2$.
+
+\paragraph{Fundamento.} Si los bytes del XOF son uniformes, los primeros $\lceil n/8\rceil$ bytes dan $8\lceil n/8\rceil$ bits uniformes. Para $n=17669$ el \'ultimo byte (\'indice 2208) solo aporta $n\bmod 8=5$ bits v\'alidos, de modo que se aplica la m\'ascara $2^5-1=\texttt{0x1F}$. Equivale a $v\leftarrow v\mathbin{\mathrm{AND}}(2^n-1)$. El resto del vector es uniforme sin ning\'un procesamiento.
+
+\paragraph{Necesidad de la m\'ascara.} El multiplicador asume que no hay bits con \'indice $\ge n$. Si existieran, representar\'ian coeficientes de $X^n,X^{n+1},\dots$ que en $R$ equivalen a $X^0,X^1,\dots$; dejarlos cambiar\'ia la distribuci\'on y los productos ser\'ian incorrectos.
+
+\begin{algorithm}[H]
+\caption{\textsc{SampleVect} (nivel algor\'itmico)}\label{alg:samplevect}
+\begin{algorithmic}[1]
+\Require XOF, longitud $n$, $N_{SZ}=\lceil n/8\rceil$
+\Ensure Vector $v\in\mathbb{F}_2^n$ uniforme
+\State $\mathit{buf}\gets\mathrm{XOF.read}\bigl(8\lceil N_{SZ}/8\rceil\bigr)$ \Comment{m\'ultiplo de 8 bytes}
+\State $v\gets\mathit{buf}[0\ldots N_{SZ}-1]$ \Comment{bit $i$ = bit $(i\bmod 8)$ del byte $\lfloor i/8\rfloor$}
+\If{$n\bmod 8\ne 0$}
+  \State $v[N_{SZ}-1]\gets v[N_{SZ}-1]\mathbin{\mathrm{AND}}(2^{\,n\bmod 8}-1)$
+\EndIf
+\State \Return $v$ \Comment{se descartan los bytes de relleno}
+\end{algorithmic}
+\end{algorithm}
+
+\paragraph{Versi\'on por palabras.} Como el hardware recibe palabras de 64 bits, el algoritmo se reformula por palabras (Alg.~\ref{alg:samplevect64}). Solo la \'ultima palabra ($k=276$, bytes 2208--2215) se modifica: el byte 2208 conserva 5 bits y los bytes 2209--2215 pasan a cero, de modo que esa palabra tiene a lo sumo 5 bits distintos de cero.
+
+\begin{algorithm}[H]
+\caption{\textsc{SampleVect} orientado a palabras de 64 bits}\label{alg:samplevect64}
+\begin{algorithmic}[1]
+\Require XOF de 64 bits, $W=\lceil N_{SZ}/8\rceil$, $\mathit{TAIL}=n\bmod 8$
+\Ensure $\mathrm{RAM}[0\ldots W-1]$ con el vector denso
+\For{$k\gets 0$ \textbf{to} $W-1$}
+  \State $w\gets\mathrm{XOF.read64}()$
+  \For{$t\gets 0$ \textbf{to} $7$}
+    \State $b\gets 8k+t$ \Comment{\'indice de byte en el flujo}
+    \If{$b\ge N_{SZ}$}
+      \State $\mathrm{byte}_t(w)\gets\texttt{0x00}$
+    \ElsIf{$b=N_{SZ}-1\ \wedge\ \mathit{TAIL}\ne 0$}
+      \State $\mathrm{byte}_t(w)\gets\mathrm{byte}_t(w)\mathbin{\mathrm{AND}}(2^{\mathit{TAIL}}-1)$
+    \EndIf
+  \EndFor
+  \State $\mathrm{RAM}[k]\gets w$
+\EndFor
+\end{algorithmic}
+\end{algorithm}
+
+%---------------------------------------------------------------------
+\section{Muestreo de vectores de peso fijo}\label{sec:t-wt}
+%---------------------------------------------------------------------
+
+\paragraph{Problema.} Elegir uniformemente un subconjunto $S\subset\{0,\dots,n-1\}$ con $|S|=\omega$, es decir, uno de los $\binom{n}{\omega}$ subconjuntos posibles con igual probabilidad. El vector disperso asociado es $\sum_{p\in S}X^p$. Se usan dos estrategias, seg\'un el vector:
+
+\begin{table}[H]
+\centering
+\caption{Estrategias de muestreo de peso fijo.}\label{tab:estrategias}
+\begin{tabularx}{\linewidth}{@{}l >{\raggedright\arraybackslash}X >{\raggedright\arraybackslash}X@{}}
+\toprule
+ & Rechazo (\texttt{samplefxwtrej}) & Reducci\'on modular (\texttt{samplefxwtmod}) \\
+\midrule
+Vectores & $x$, $y$ ($\omega=66$) & $r_1$, $r_2$, $e$ ($\omega=75$) \\
+Candidato & 3 bytes big-endian (24 bits) & 4 bytes little-endian (32 bits) \\
+Reducci\'on a $\mathbb{Z}_n$ & rechazo de $u\ge{N_{\mathrm{rej}}}$ y luego $u\bmod n$ (Barrett) & $\lfloor\rho\,(n-i)/2^{32}\rfloor+i$ (sin rechazo) \\
+Duplicados & se descartan y se pide otro candidato & se sustituye por $i$ (Fisher--Yates) \\
+Distribuci\'on & exactamente uniforme & uniforme salvo sesgo $\lesssim 2^{-17}$ \\
+Bytes consumidos & variable (lotes de 198 B) & fijo (300 B) \\
+Tiempo & depende de los datos & independiente de los datos \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Muestreo por rechazo}\label{sec:t-rej}
+
+\paragraph{Candidatos.} Cada candidato es un entero de 24 bits $u=b_0\cdot2^{16}+b_1\cdot 2^{8}+b_2$, uniforme en $[0,2^{24})$. Se define el umbral
+\[
+{N_{\mathrm{rej}}}=\Bigl\lfloor \frac{2^{24}}{n}\Bigr\rfloor n = 949\cdot 17669=16\,767\,881 .
+\]
+Si $u\ge{N_{\mathrm{rej}}}$ se rechaza; si no, la posici\'on es $p=u\bmod n$.
+
+\paragraph{Proposici\\'on (Uniformidad del candidato aceptado).}
+Condicionado a $u<{N_{\mathrm{rej}}}$, la posici\'on $p=u\bmod n$ es uniforme en $\mathbb{Z}_n$.
+
+\noindent\textit{Demostraci\'on.} 
+En $[0,{N_{\mathrm{rej}}})$ cada residuo $r\in\mathbb{Z}_n$ tiene exactamente ${N_{\mathrm{rej}}}/n=949$ preimágenes ($r,r+n,\dots,r+948n$), y $u$ es uniforme en ese intervalo. \hfill$\blacksquare$
+
+
+\paragraph{Probabilidad de rechazo.} $(2^{24}-{N_{\mathrm{rej}}})/2^{24}=9335/2^{24}\approx5.6\times10^{-4}$ por candidato.
+
+\paragraph{Posiciones distintas.} Se mantiene el conjunto de posiciones ya aceptadas y se descarta un candidato repetido. Condicionado a que las $\omega$ posiciones aceptadas sean distintas, la secuencia es uniforme sobre los $n(n-1)\cdots(n-\omega+1)$ arreglos ordenados y el conjunto resultante es uniforme sobre los $\binom{n}{\omega}$ subconjuntos.
+
+\paragraph{Lotes.} Se leen $3\omega=198$ bytes del XOF, que dan $\omega=66$ candidatos. Solo se pide un lote nuevo si se agotan los 66 candidatos y todav\'ia faltan posiciones. El n\'umero esperado de candidatos inservibles es aproximadamente $\binom{66}{2}/n+66\cdot5.6\times10^{-4}\approx0.12+0.04$, as\'i que cerca del 15\,\% de las ejecuciones necesita un segundo lote (estimaci\'on de primer orden).
+
+\paragraph{Detecci\'on de duplicados con un bitmap.} Se usa un vector de $n$ bits $\mathit{occ}$: consultar y marcar una posici\'on cuesta $O(1)$, frente a $O(\omega)$ por candidato si se compara con la lista. Al terminar se vuelve a poner a cero recorriendo solo las $\omega$ posiciones (Sec.~\ref{sec:t-bitmap}).
+
+\begin{algorithm}[H]
+\caption{\textsc{SampleFixedWeightRej}}\label{alg:rej}
+\begin{algorithmic}[1]
+\Require XOF, par\'ametros $n$, $\omega$; ${N_{\mathrm{rej}}}=\lfloor 2^{24}/n\rfloor n$
+\Ensure Lista $\mathit{pos}$ de $\omega$ posiciones distintas en $\{0,\dots,n-1\}$
+\State $\mathit{pos}\gets[\,]$;\quad $\mathit{occ}\gets 0^{\,n}$
+\While{$|\mathit{pos}|<\omega$}
+  \State $\mathit{lote}\gets\mathrm{XOF.read\_bytes}(3\omega)$ \Comment{$\omega$ candidatos de 3 bytes}
+  \For{$j\gets 0$ \textbf{to} $\omega-1$}
+    \State $u\gets\mathit{lote}[3j]\cdot2^{16}+\mathit{lote}[3j+1]\cdot2^{8}+\mathit{lote}[3j+2]$ \Comment{big-endian}
+    \If{$u<{N_{\mathrm{rej}}}$}
+      \State $p\gets u\bmod n$ \Comment{Alg.~\ref{alg:barrett}}
+      \If{$\mathit{occ}[p]=0$}
+        \State $\mathit{occ}[p]\gets 1$;\quad $\mathit{pos}\gets\mathit{pos}\,\Vert\,p$
+        \If{$|\mathit{pos}|=\omega$} \textbf{salir del bucle} \EndIf
+      \EndIf
+    \EndIf
+  \EndFor
+\EndWhile
+\State descartar las palabras restantes del lote \Comment{alinea el flujo XOF}
+\For{$p\in\mathit{pos}$} $\mathit{occ}[p]\gets0$ \EndFor \Comment{limpieza del bitmap}
+\State \Return $\mathit{pos}$
+\end{algorithmic}
+\end{algorithm}
+
+\subsection{Reducci\'on de Barrett}\label{sec:t-barrett}
+
+Para calcular $u\bmod n$ sin divisor se usa ${N_{32}}=\lfloor2^{32}/n\rfloor=243079$ y
+\[
+q=\Bigl\lfloor\frac{u\,{N_{32}}}{2^{32}}\Bigr\rfloor,\qquad r=u-q\,n .
+\]
+
+\paragraph{Lema (Barrett con $u<2^{24}$).}
+$\lfloor u/n\rfloor-1\le q\le\lfloor u/n\rfloor$. En consecuencia $r\in[0,2n)$ y $u\bmod n=r$ si $r<n$, o $r-n$ si $r\ge n$.
+
+\noindent\textit{Demostraci\'on.} 
+Como ${N_{32}}\le2^{32}/n$, se cumple $q\le\lfloor u/n\rfloor$. Adem\'as $2^{32}-n{N_{32}}<n$, de donde
+\[
+\frac{u}{n}-\frac{u\,{N_{32}}}{2^{32}}=\frac{u\,(2^{32}-n{N_{32}})}{n\,2^{32}}<\frac{u}{2^{32}}<2^{-8}<1 ,
+\]
+es decir, $u{N_{32}}/2^{32}>u/n-1$. Como $\lfloor a-\varepsilon\rfloor\ge\lfloor a\rfloor-1$ para $0\le\varepsilon<1$, resulta $q\ge\lfloor u/n\rfloor-1$. Entonces $r=u-qn$ vale $u\bmod n$ o $(u\bmod n)+n$, ambos en $[0,2n)$.
+\hfill$\blacksquare$
+
+
+\begin{table}[H]
+\centering
+\caption{Anchos de palabra de la reducci\'on de Barrett (HQC-128).}\label{tab:barrett}
+\begin{tabularx}{\linewidth}{@{}l r >{\raggedright\arraybackslash}X@{}}
+\toprule
+Magnitud & Bits & Justificaci\'on \\
+\midrule
+$u$ & 24 & $u<2^{24}$ \\
+${N_{32}}$ & 18 & $243079<2^{18}=262144$ \\
+$u\cdot{N_{32}}$ & 42 & $24+18$ bits \\
+$q$ & 10 & $q\le949<2^{10}$ (bits $[41:32]$ del producto) \\
+$q\cdot n$ & 25 & producto de 10 y 15 bits; se trunca a 16 \\
+$r$ & 16 & $r<2n=35338<2^{16}$, por eso basta aritm\'etica m\'odulo $2^{16}$ \\
+posici\'on $p$ & 15 & $p<n<2^{15}$ \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\begin{algorithm}[H]
+\caption{Reducci\'on de Barrett de $u<2^{24}$ m\'odulo $n$}\label{alg:barrett}
+\begin{algorithmic}[1]
+\Require $u\in[0,2^{24})$, ${N_{32}}=\lfloor2^{32}/n\rfloor$
+\Ensure $p=u\bmod n$
+\State $q\gets\lfloor u\cdot{N_{32}}/2^{32}\rfloor$
+\State $r\gets(u-q\cdot n)\bmod 2^{16}$ \Comment{$r\in[0,2n)$}
+\If{$r\ge n$} \State $r\gets r-n$ \EndIf
+\State \Return $r$
+\end{algorithmic}
+\end{algorithm}
+
+\subsection{Muestreo por reducci\'on modular (Fisher--Yates truncado)}\label{sec:t-mod}
+
+\paragraph{Idea.} Se desea un subconjunto uniforme de tama\~no $\omega$ con un n\'umero \emph{fijo} de palabras del XOF y sin ramas que dependan de los datos. Para $i=0,\dots,\omega-1$ se toma $\rho_i\in[0,2^{32})$ (cuatro bytes little-endian) y se calcula
+\[
+\mathrm{supp}_i=\Bigl\lfloor\frac{\rho_i\,(n-i)}{2^{32}}\Bigr\rfloor+i\ \in[i,\,n-1].
+\]
+Despu\'es, para $i=\omega-1$ descendiendo hasta $0$: si $\mathrm{supp}_i\in\{\mathrm{supp}_{i+1},\dots,\mathrm{supp}_{\omega-1}\}$ (valores ya definitivos) se hace $\mathrm{supp}_i\leftarrow i$.
+
+\paragraph{Proposici\\'on (Uniformidad).}
+Si cada $\mathrm{supp}_i$ inicial fuera exactamente uniforme en $[i,n-1]$, el conjunto final es uniforme sobre los subconjuntos de tama\~no $\omega$ de $[0,n-1]$.
+
+\noindent\textit{Demostraci\'on.} 
+Sea $S_i$ el conjunto de valores definitivos de los \'indices $i,\dots,\omega-1$. Se prueba por inducci\'on descendente que $S_i$ es uniforme entre los subconjuntos de tama\~no $\omega-i$ de $[i,n-1]$.
+
+\emph{Base} ($i=\omega-1$): $S_{\omega-1}=\{\mathrm{supp}_{\omega-1}\}$, uniforme en $[\omega-1,n-1]$.
+
+\emph{Paso.} Supongamos que $S_{i+1}$ es uniforme entre los $\binom{n-i-1}{\omega-i-1}$ subconjuntos de tama\~no $\omega-i-1$ de $[i+1,n-1]$. Sea $x$ el valor crudo, uniforme en $[i,n-1]$ ($n-i$ valores) e independiente de $S_{i+1}$. El nuevo elemento es $x'=i$ si $x\in S_{i+1}$ y $x'=x$ en otro caso, y $S_i=S_{i+1}\cup\{x'\}$. Como los elementos de $S_{i+1}$ son $>i$, el valor $i$ nunca est\'a ocupado y la sustituci\'on siempre es v\'alida. Sea $T\subset[i,n-1]$ con $|T|=\omega-i$:
+\begin{itemize}
+  \item Si $i\in T$: se necesita $S_{i+1}=T\setminus\{i\}$ y $x'=i$, lo que ocurre si $x\in S_{i+1}\cup\{i\}$ ($\omega-i$ valores). Probabilidad: $\binom{n-i-1}{\omega-i-1}^{-1}\cdot\frac{\omega-i}{n-i}$.
+  \item Si $i\notin T$: se necesita $S_{i+1}=T\setminus\{s\}$ y $x=s$ para alguno de los $\omega-i$ elementos $s\in T$. Probabilidad: $(\omega-i)\cdot\binom{n-i-1}{\omega-i-1}^{-1}\cdot\frac{1}{n-i}$.
+\end{itemize}
+En ambos casos $\Pr[S_i=T]=\frac{\omega-i}{(n-i)\binom{n-i-1}{\omega-i-1}}=\binom{n-i}{\omega-i}^{-1}$. Para $i=0$ se obtiene la uniformidad sobre los $\binom{n}{\omega}$ subconjuntos.
+\hfill$\blacksquare$
+
+
+\paragraph{Sesgo de la reducci\'on.} $\lfloor\rho\,m/2^{32}\rfloor$ con $m=n-i\le n$ reparte los $2^{32}$ valores de $\rho$ en $m$ casillas de tama\~no $\lfloor2^{32}/m\rfloor$ o $\lceil2^{32}/m\rceil$. La desviaci\'on relativa por casilla est\'a acotada por $m/2^{32}\le17669/2^{32}\approx4.1\times10^{-6}\approx2^{-17.9}$. Es una propiedad del algoritmo, no de la implementaci\'on: el hardware debe ser bit a bit igual a la referencia.
+
+\paragraph{Tiempo constante.} El n\'umero de palabras del XOF es fijo ($\lceil4\omega/8\rceil=38$) y la sustituci\'on se expresa como una selecci\'on de datos, no como una rama. Esto permite una implementaci\'on con control independiente de los datos.
+
+\begin{algorithm}[H]
+\caption{\textsc{SampleFixedWeightMod}}\label{alg:mod}
+\begin{algorithmic}[1]
+\Require XOF, par\'ametros $n$, $\omega$
+\Ensure Soporte $\mathit{supp}[0\ldots\omega-1]$ de $\omega$ posiciones distintas
+\For{$i\gets0$ \textbf{to} $\omega-1$} \Comment{Fase 1}
+  \State $\rho\gets\mathrm{XOF.read\_u32\_le}()$
+  \State $\mathit{supp}[i]\gets\lfloor\rho\,(n-i)/2^{32}\rfloor+i$
+\EndFor
+\State $\mathit{occ}\gets0^{\,n}$
+\For{$i\gets\omega-1$ \textbf{downto} $0$} \Comment{Fase 2}
+  \If{$\mathit{occ}[\mathit{supp}[i]]=1$} \State $\mathit{supp}[i]\gets i$ \EndIf
+  \State $\mathit{occ}[\mathit{supp}[i]]\gets1$
+\EndFor
+\State XOF.discard(relleno hasta m\'ultiplo de 8 bytes)
+\For{$i\gets0$ \textbf{to} $\omega-1$} $\mathit{occ}[\mathit{supp}[i]]\gets0$ \EndFor \Comment{Fase 3}
+\State \Return $\mathit{supp}$
+\end{algorithmic}
+\end{algorithm}
+
+%---------------------------------------------------------------------
+\section{El bitmap como estructura auxiliar}\label{sec:t-bitmap}
+%---------------------------------------------------------------------
+
+\begin{table}[H]
+\centering
+\caption{Alternativas para detectar duplicados entre $\omega$ posiciones en $[0,n)$.}\label{tab:dup}
+\begin{tabularx}{\linewidth}{@{}l >{\raggedright\arraybackslash}X >{\raggedright\arraybackslash}X >{\raggedright\arraybackslash}X@{}}
+\toprule
+M\'etodo & Coste por candidato & Memoria & Comentario \\
+\midrule
+Comparar con la lista & $O(\omega)$ comparaciones & $\omega\cdot15$ bits & simple, pero lento o con muchos comparadores \\
+Ordenar el soporte & $O(\log\omega)$ amortizado & $\omega\cdot15$ bits & requiere red de ordenaci\'on o inserci\'on \\
+Bitmap de $n$ bits & $O(1)$: una lectura y una escritura & $n$ bits ($\approx2.2$ KiB) & elegido; requiere limpieza al final \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+La limpieza no pone a cero las $n$ posiciones (17669 ciclos), sino solo las $\omega$ ocupadas, que se vuelven a leer de la memoria de posiciones: $O(\omega)$ ciclos. Esto exige que, al terminar cada llamada, el bitmap quede \emph{exactamente} a cero; es un invariante del dise\~no que se discute en la Sec.~\ref{sec:riesgos}.
+
+%---------------------------------------------------------------------
+\section{Modelos de memoria}\label{sec:t-mem}
+%---------------------------------------------------------------------
+
+Las memorias del dise\~no son RAM s\'incronas con lectura registrada. Se modelan por un arreglo $M$ y, para un puerto de lectura con direcci\'on $a_r$ y uno de escritura con direcci\'on $a_w$, dato $d$ y habilitaci\'on $\mathit{we}$, en cada flanco de reloj:
+\[
+\mathit{dout}\leftarrow M[a_r],\qquad \text{si }\mathit{we}=1:\ M[a_w]\leftarrow d .
+\]
+Ambas asignaciones usan los valores anteriores al flanco. La consecuencia es una \emph{latencia de lectura de 1 ciclo}: la direcci\'on se presenta en el ciclo $t$ y el dato est\'a disponible en $t+1$.
+
+\begin{table}[H]
+\centering
+\caption{Pol\'iticas de lectura durante escritura en la misma direcci\'on y ciclo.}\label{tab:rdw}
+\begin{tabularx}{\linewidth}{@{}l >{\raggedright\arraybackslash}X >{\raggedright\arraybackslash}X@{}}
+\toprule
+Pol\'itica & Valor le\'ido & Uso en este dise\~no \\
+\midrule
+Dato viejo (\emph{old data}) & contenido previo a la escritura & modelo de \texttt{ram64\_tdp} en cada puerto \\
+Dato nuevo (\emph{new data}) & el dato que se escribe & no se utiliza \\
+No definido (\texttt{no\_rw\_check}) & cualquiera & lectura y escritura por puertos distintos; el dise\~no garantiza que no coincidan \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\begin{table}[H]
+\centering
+\caption{Tipos de memoria del dise\~no.}\label{tab:tipos-mem}
+\begin{tabularx}{\linewidth}{@{}l l >{\raggedright\arraybackslash}X >{\raggedright\arraybackslash}X@{}}
+\toprule
+Memoria & Puertos & Escribe & Lee \\
+\midrule
+\texttt{position\_mem} & 1 W + 1 R & muestreador de peso fijo & muestreador (fase 2, limpieza) y despu\'es el multiplicador disperso \\
+\texttt{ram64\_sdp} & 1 W + 1 R & \texttt{sample\_vect} o \texttt{poly\_mul2} (resultados) & \texttt{poly\_mul2} o consumidores \\
+\texttt{ram64\_tdp} & 2 R/W & \texttt{poly\_mul2} (acumulador) & \texttt{poly\_mul2} \\
+\texttt{bm\_mem} (bitmap) & 1 R/W & muestreador (marcar y limpiar) & muestreador (consultar) \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+%---------------------------------------------------------------------
+\section{Propiedades que debe preservar la implementaci\'on}\label{sec:t-props}
+%---------------------------------------------------------------------
+
+\begin{table}[H]
+\centering
+\caption{Resumen de requisitos funcionales extra\'idos del marco te\'orico.}\label{tab:req}
+\begin{tabularx}{\linewidth}{@{}l >{\raggedright\arraybackslash}X >{\raggedright\arraybackslash}X@{}}
+\toprule
+M\'odulo & Requisito & Consecuencia en hardware \\
+\midrule
+\texttt{sample\_vect} & 277 palabras exactas; \'ultima palabra enmascarada & m\'ascara dependiente solo del contador de palabra \\
+\texttt{samplefxwtrej} & candidato big-endian de 3 bytes; Barrett; descarte de repetidos; lote de 25 palabras; alineaci\'on del XOF & \emph{gearbox} 64$\to$24, bitmap, estado \texttt{S\_DRAIN} \\
+\texttt{samplefxwtmod} & 38 palabras exactas; $\lfloor\rho(n-i)/2^{32}\rfloor+i$; sustituci\'on por $i$ sin ramas & \emph{gearbox} 64$\to$32, multiplicador 32$\times$15, mux de selecci\'on \\
+Bitmaps & quedar a cero al final de cada llamada & fase de limpieza guiada por la memoria de posiciones \\
+Memorias & lectura con latencia 1 y sin colisiones R/W & protocolos de acceso de 2 ciclos (Cap.~\ref{cap:hw}) \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+%=====================================================================
+\chapter{Desarrollo hardware}\label{cap:hw}
+%=====================================================================
+
+Este cap\'itulo describe la implementaci\'on en VHDL de los muestreadores y las memorias. Para cada m\'odulo se presentan: interfaz (generics y puertos), constantes derivadas, FSM, ruta de datos, temporizaci\'on, recursos y, de forma expl\'icita, las \emph{decisiones de dise\~no y configuraciones de VHDL} que hacen que el m\'odulo funcione correctamente y se sintetice como se espera.
+
+%---------------------------------------------------------------------
+\section{Arquitectura y convenciones comunes}\label{sec:arq}
+%---------------------------------------------------------------------
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\linewidth]{fig_sistema.pdf}
+\caption{Flujo de datos: XOF $\to$ muestreadores $\to$ memorias $\to$ consumidores (pesta\~na 4 del archivo draw.io; los nombres de los consumidores son ilustrativos).}\label{fig:sistema}
+\end{figure}
+
+\begin{table}[H]
+\centering
+\caption{M\'odulos descritos en este cap\'itulo.}\label{tab:modulos}
+\begin{tabularx}{\linewidth}{@{}l >{\raggedright\arraybackslash}X >{\raggedright\arraybackslash}X@{}}
+\toprule
+Entidad & Funci\'on & Interfaz principal \\
+\midrule
+\texttt{sample\_vect} & vector denso de $n$ bits & XOF 64 b $\to$ escritura de 64 b en \texttt{ram64\_sdp} \\
+\texttt{samplefxwtrej} & soporte de peso 66 (rechazo) & XOF 64 b $\to$ \texttt{position\_mem} (15 b) \\
+\texttt{samplefxwtmod} & soporte de peso 75 (m\'odulo) & XOF 64 b $\to$ \texttt{position\_mem} (15 b) \\
+\texttt{position\_mem} & memoria de posiciones $128\times15$ & 1 puerto W + 1 puerto R \\
+\texttt{ram64\_sdp} & memoria de vectores $277\times64$ & 1 puerto W + 1 puerto R \\
+\texttt{ram64\_tdp} & acumulador $554\times64$ & 2 puertos R/W \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\begin{table}[H]
+\centering
+\caption{Convenciones de dise\~no aplicadas en todos los m\'odulos.}\label{tab:conv}
+\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{3.4cm} >{\raggedright\arraybackslash}X >{\raggedright\arraybackslash}X@{}}
+\toprule
+Decisi\'on & Configuraci\'on en VHDL & Motivo \\
+\midrule
+FSM y ruta de datos en un proceso s\'incrono & un \texttt{process(clk)} con \texttt{rising\_edge(clk)}; valores por defecto al inicio del \texttt{else} del reset & evita latches y permite que \'ultimas asignaciones ganen (p.\,ej. carga del XOF sobre vaciado del mismo ciclo) \\
+Salidas registradas (Moore) & \texttt{wr\_en}, \texttt{wr\_addr}, \texttt{wr\_data} salen de registros \texttt{*\_i}/\texttt{*\_r}; \texttt{din\_ready}/\texttt{sample\_done} dependen solo del estado & corta caminos combinacionales entre el XOF, la aritm\'etica y las memorias; mejora $f_{max}$ \\
+\texttt{ready} sin dependencia de \texttt{valid} & \texttt{ready} es funci\'on de \texttt{fsm} y de registros internos & evita lazos combinacionales con el sponge y cumple el protocolo valid/ready \\
+Reset s\'incrono solo en control & \texttt{if rst = '1'} reinicia FSM, contadores y flags; los registros de datos y las RAM no se reinician & una RAM con reset no se puede mapear a bloques de memoria; los datos se inicializan al cargar la FPGA \\
+Valores iniciales & \texttt{signal x : ... := (others => '0')} & estado conocido tras la configuraci\'on y en simulaci\'on \\
+Enteros acotados & \texttt{integer range 0 to N} para contadores & el sintetizador usa el m\'inimo ancho y la simulaci\'on detecta desbordes \\
+Aritm\'etica & solo \texttt{numeric\_std}; \texttt{resize} expl\'icito en cada ensanchamiento o truncado & evita ambig\"uedad de ancho entre operandos \\
+Pulsos de 1 ciclo & \texttt{start} y \texttt{sample\_done} son pulsos; \texttt{sample\_done} se emite cuando todas las escrituras ya est\'an en memoria & el consumidor siguiente puede leer de inmediato \\
+Constantes de elaboraci\'on & \texttt{constant N\_REJ : integer := (2**24 / N) * N}, \texttt{NWB}, \texttt{NC} & se calculan al sintetizar y no cuestan l\'ogica \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+%---------------------------------------------------------------------
+\section{Interfaz con el XOF (SHAKE256)}\label{sec:if-xof}
+%---------------------------------------------------------------------
+
+\begin{table}[H]
+\centering
+\caption{Se\~nales de la interfaz con el XOF, vistas desde el muestreador.}\label{tab:if-xof}
+\begin{tabularx}{\linewidth}{@{}l l r >{\raggedright\arraybackslash}X@{}}
+\toprule
+Se\~nal & Sentido & Bits & Descripci\'on \\
+\midrule
+\texttt{din} / \texttt{shake\_din} & entrada & 64 & palabra del flujo; byte 0 en los bits $[7:0]$ \\
+\texttt{din\_valid} / \texttt{shake\_valid} & entrada & 1 & el XOF tiene una palabra disponible \\
+\texttt{din\_ready} / \texttt{shake\_ready} & salida & 1 & el muestreador acepta una palabra \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\paragraph{Regla de transferencia.} Una palabra se transfiere en el flanco de reloj en que \texttt{valid}$=$\texttt{ready}$=\texttt{'1'}$. Ninguna de las partes puede retirar la se\~nal antes de la transferencia en los m\'odulos que mantienen \texttt{ready} a nivel alto mientras esperan (\texttt{S\_RUN}, \texttt{S\_GET}).
+
+\begin{table}[H]
+\centering
+\caption{Condici\'on de \texttt{ready} de cada muestreador.}\label{tab:ready}
+\begin{tabularx}{\linewidth}{@{}l >{\raggedright\arraybackslash}X >{\raggedright\arraybackslash}X@{}}
+\toprule
+M\'odulo & \texttt{ready} & Comentario \\
+\midrule
+\texttt{sample\_vect} & \texttt{fsm = S\_RUN} & una palabra por ciclo hasta completar 277 \\
+\texttt{samplefxwtrej} & \texttt{(fsm = S\_GET and cnt < 3) or (fsm = S\_DRAIN and bw < NWB)} & solo se pide cuando faltan bytes para un candidato o para descartar el resto del lote \\
+\texttt{samplefxwtmod} & \texttt{fsm = P1 and widx < NW and (word\_v = '0' or will\_free = '1')} & pide una palabra nueva cuando el registro est\'a vac\'io o se vaciar\'a en este ciclo; nunca m\'as de 38 \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\paragraph{Orden de bytes configurable.} El generic \texttt{SHAKE\_BYTE\_SWAP} (por defecto \texttt{false}) intercambia los bytes de cada palabra de entrada cuando el sponge entrega el byte 0 en los bits $[63:56]$. Se aplica una sola vez en la entrada, de modo que el resto del m\'odulo siempre supone el orden \emph{byte 0 en $[7:0]$}. En \texttt{sample\_vect} no existe este generic: el sponge debe entregar la convenci\'on indicada.
+
+\begin{lstlisting}[language=VHDL,caption={Intercambio de bytes en la entrada (samplefxwtrej y samplefxwtmod).}]
+function bswap64(x : std_logic_vector(63 downto 0)) return std_logic_vector is
+  variable r : std_logic_vector(63 downto 0);
+begin
+  for k in 0 to 7 loop
+    r(8*k+7 downto 8*k) := x(63-8*k downto 56-8*k);
+  end loop;
+  return r;
+end function;
+...
+if SHAKE_BYTE_SWAP then v_in := bswap64(shake_din); else v_in := shake_din; end if;
+\end{lstlisting}
+
+\paragraph{Consumo exacto y alineaci\'on.} Los tres muestreadores piden al XOF exactamente 277, 38 y $25n_{lotes}$ palabras (Tabla~\ref{tab:consumo}). Las palabras sobrantes se piden y se descartan expl\'icitamente (estado \texttt{S\_DRAIN} en \texttt{samplefxwtrej}; ceros forzados y mitad alta descartada en \texttt{samplefxwtmod}).
+
+%---------------------------------------------------------------------
+\section{M\'odulo \texttt{sample\_vect}}\label{sec:hw-vect}
+%---------------------------------------------------------------------
+
+\subsection{Interfaz}
+
+\begin{table}[H]
+\centering
+\caption{Generics de \texttt{sample\_vect}.}\label{tab:g-vect}
+\begin{tabularx}{\linewidth}{@{}l l r >{\raggedright\arraybackslash}X@{}}
+\toprule
+Generic & Tipo & Defecto & Restricci\'on \\
+\midrule
+\texttt{N} & integer & 17669 & longitud del vector en bits \\
+\texttt{N\_SZ} & integer & 2209 & debe valer $\lceil N/8\rceil$ (no se verifica en el c\'odigo) \\
+\texttt{ADDR\_W} & integer & 9 & $2^{\texttt{ADDR\_W}}\ge\lceil N_{SZ}/8\rceil=277$ \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\begin{table}[H]
+\centering
+\caption{Puertos de \texttt{sample\_vect}.}\label{tab:p-vect}
+\begin{tabularx}{\linewidth}{@{}l l r >{\raggedright\arraybackslash}X@{}}
+\toprule
+Puerto & Sentido & Bits & Descripci\'on \\
+\midrule
+\texttt{clk}, \texttt{rst} & in & 1 & reloj y reset s\'incrono \\
+\texttt{start} & in & 1 & pulso de inicio \\
+\texttt{din}, \texttt{din\_valid}, \texttt{din\_ready} & in/in/out & 64/1/1 & interfaz con el XOF \\
+\texttt{wr\_en} & out & 1 & escritura en la BRAM (registrada) \\
+\texttt{wr\_addr} & out & 9 & direcci\'on de palabra, 0 a 276 (registrada) \\
+\texttt{wr\_data} & out & 64 & palabra enmascarada (registrada) \\
+\texttt{sample\_done} & out & 1 & pulso de fin; la BRAM ya est\'a completa \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\paragraph{Constantes derivadas.} \texttt{WORDS64 = (N\_SZ + 7) / 8 = 277} y \texttt{TAIL = N mod 8 = 5}. El contador \texttt{k} se declara \texttt{integer range 0 to WORDS64 - 1}.
+
+\subsection{FSM}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\linewidth]{fig_fsm_vect.pdf}
+\caption{FSM de \texttt{sample\_vect} (pesta\~na 1 del archivo draw.io).}\label{fig:fsm-vect}
+\end{figure}
+
+\begin{table}[H]
+\centering
+\caption{Estados de \texttt{sample\_vect}.}\label{tab:fsm-vect}
+\begin{tabularx}{\linewidth}{@{}l l >{\raggedright\arraybackslash}X l@{}}
+\toprule
+Estado & Salidas & Acci\'on & Siguiente \\
+\midrule
+\texttt{S\_IDLE} & \texttt{din\_ready=0} & si \texttt{start}: $k\leftarrow0$ & \texttt{S\_RUN} \\
+\texttt{S\_RUN} & \texttt{din\_ready=1} & si \texttt{din\_valid}: \texttt{wr\_en\_r<=1}, \texttt{wr\_addr\_r<=k}, \texttt{wr\_data\_r<=mask64(din,k)} & \texttt{S\_FLUSH} si $k=276$; si no $k\leftarrow k+1$ \\
+\texttt{S\_FLUSH} & -- & la \'ultima escritura se produce en este ciclo & \texttt{S\_DONE} \\
+\texttt{S\_DONE} & \texttt{sample\_done=1} & pulso de un ciclo & \texttt{S\_IDLE} \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\begin{algorithm}[H]
+\caption{FSM de \texttt{sample\_vect}}\label{alg:fsm-vect}
+\begin{algorithmic}[1]
+\State $\texttt{wr\_en\_r}\gets0$ \Comment{valor por defecto en cada ciclo}
+\State \textbf{estado} \texttt{S\_IDLE}\textbf{:}
+  \If{$\texttt{start}=1$} \State $k\gets0$;\ $\texttt{fsm}\gets\texttt{S\_RUN}$ \EndIf
+\State \textbf{estado} \texttt{S\_RUN}\textbf{:} \Comment{$\texttt{din\_ready}=1$}
+  \If{$\texttt{din\_valid}=1$}
+    \State $\texttt{wr\_en\_r}\gets1$;\ $\texttt{wr\_addr\_r}\gets k$;\ $\texttt{wr\_data\_r}\gets\mathrm{mask64}(\texttt{din},k)$
+    \If{$k=W-1$} \State $\texttt{fsm}\gets\texttt{S\_FLUSH}$ \Else \State $k\gets k+1$ \EndIf
+  \EndIf
+\State \textbf{estado} \texttt{S\_FLUSH}\textbf{:} \State $\texttt{fsm}\gets\texttt{S\_DONE}$ \State \textbf{estado} \texttt{S\_DONE}\textbf{:} \Comment{$\texttt{sample\_done}=1$} \State $\texttt{fsm}\gets\texttt{S\_IDLE}$ \end{algorithmic}
+\end{algorithm}
+
+\subsection{Ruta de datos y m\'ascara}
+
+La funci\'on \texttt{mask64(w, a)} recibe la palabra y el \'indice $a=k$ y pone a cero los bits que no pertenecen al vector. Sus l\'imites de bucle son est\'aticos (\texttt{0 to 7} y \texttt{TAIL to 7}), por lo que se desenrolla en l\'ogica combinacional. El \'unico dato variable es el contador $k$.
+
+\begin{table}[H]
+\centering
+\caption{Efecto de \texttt{mask64} seg\'un la palabra ($N_{SZ}=2209$, $\mathit{TAIL}=5$).}\label{tab:mask}
+\begin{tabularx}{\linewidth}{@{}l l >{\raggedright\arraybackslash}X l@{}}
+\toprule
+Palabra $k$ & Bytes del flujo & Efecto por byte $t$ & M\'ascara de 64 bits \\
+\midrule
+0 a 275 & $8k\ldots8k+7\le2207$ & ninguno ($b<N_{SZ}-1$) & \texttt{FFFFFFFFFFFFFFFF} \\
+276 & 2208 a 2215 & $t=0$: $b=2208=N_{SZ}-1$, se conservan 5 bits (\texttt{0x1F}); $t=1\ldots7$: $b\ge N_{SZ}$, byte a cero & \texttt{000000000000001F} \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\begin{lstlisting}[language=VHDL,caption={Funci\'on de m\'ascara de \texttt{sample\_vect}.}]
+function mask64(w : std_logic_vector(63 downto 0); a : integer)
+    return std_logic_vector is
+  variable r  : std_logic_vector(63 downto 0) := w;
+  variable bi : integer;
+begin
+  for t in 0 to 7 loop
+    bi := 8 * a + t;                          -- indice de byte en el flujo
+    if bi >= N_SZ then
+      r(8*t+7 downto 8*t) := (others => '0'); -- bytes de relleno
+    elsif bi = N_SZ - 1 and TAIL /= 0 then
+      for b in TAIL to 7 loop r(8*t+b) := '0'; end loop; -- bits sobrantes
+    end if;
+  end loop;
+  return r;
+end function;
+\end{lstlisting}
+
+\subsection{Temporizaci\'on}
+
+\begin{table}[H]
+\centering
+\caption{Temporizaci\'on de \texttt{sample\_vect} sin frenado del XOF.}\label{tab:t-vect}
+\begin{tabularx}{\linewidth}{@{}r >{\raggedright\arraybackslash}X@{}}
+\toprule
+Ciclo & Evento \\
+\midrule
+0 & \texttt{start=1} en \texttt{S\_IDLE} \\
+1 & \texttt{S\_RUN}, \texttt{din\_ready=1}; transferencia de la palabra 0 \\
+2 a 277 & se transfieren las palabras 1 a 276; \texttt{wr\_en} activo un ciclo despu\'es de cada transferencia \\
+278 & \texttt{S\_FLUSH}: se escribe la palabra 276 en la BRAM \\
+279 & \texttt{S\_DONE}: \texttt{sample\_done=1}; la BRAM contiene las 277 palabras \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Decisiones de dise\~no y configuraci\'on VHDL}
+
+\begin{table}[H]
+\centering
+\caption{Decisiones de dise\~no en \texttt{sample\_vect}.}\label{tab:dec-vect}
+\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{3.3cm} >{\raggedright\arraybackslash}X >{\raggedright\arraybackslash}X@{}}
+\toprule
+Decisi\'on & Configuraci\'on & Motivo \\
+\midrule
+Escritura registrada (\texttt{wr\_*\_r}) & \texttt{wr\_en\_r <= '0'} por defecto y \texttt{'1'} solo con transferencia & un pulso de escritura por palabra, sin glitches, y camino XOF$\to$m\'ascara$\to$registro corto \\
+Estado \texttt{S\_FLUSH} & un ciclo antes de \texttt{S\_DONE} & compensa el retardo del registro de escritura; \texttt{sample\_done} se activa con la BRAM completa \\
+\texttt{din\_ready} combinacional desde \texttt{fsm} & \texttt{din\_ready <= '1' when fsm = S\_RUN else '0'} & no depende de \texttt{din\_valid}; si el sponge se frena, la FSM espera en \texttt{S\_RUN} sin perder orden \\
+Sin contador de bytes & contador de palabras $k$ de 9 bits & el desfase de byte lo resuelve \texttt{mask64} con $a=k$ \\
+Direcci\'on de 9 bits & \texttt{ADDR\_W := 9} & $2^9=512\ge277$; coincide con \texttt{ram64\_sdp} \\
+Sin reset de datos & solo \texttt{fsm}, \texttt{k}, \texttt{wr\_en\_r} en reset & \texttt{wr\_addr\_r} y \texttt{wr\_data\_r} solo son v\'alidos con \texttt{wr\_en=1} \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\begin{table}[H]
+\centering
+\caption{Recursos l\'ogicos estimados de \texttt{sample\_vect} (sin RAM).}\label{tab:rec-vect}
+\begin{tabularx}{\linewidth}{@{}l l >{\raggedright\arraybackslash}X@{}}
+\toprule
+Recurso & Cantidad & Detalle \\
+\midrule
+Registros & $\approx 64+9+9+2+2$ & \texttt{wr\_data\_r}, \texttt{wr\_addr\_r}, \texttt{k}, \texttt{wr\_en\_r}, \texttt{fsm} \\
+Multiplicadores & 0 & -- \\
+L\'ogica combinacional & baja & comparaci\'on de $k$ con una constante y 61 compuertas AND sobre la palabra 276 \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+%---------------------------------------------------------------------
+\section{M\'odulo \texttt{samplefxwtrej}}\label{sec:hw-rej}
+%---------------------------------------------------------------------
+
+\subsection{Interfaz}
+
+\begin{table}[H]
+\centering
+\caption{Generics de \texttt{samplefxwtrej}.}\label{tab:g-rej}
+\begin{tabularx}{\linewidth}{@{}l l r >{\raggedright\arraybackslash}X@{}}
+\toprule
+Generic & Tipo & Defecto & Restricci\'on \\
+\midrule
+\texttt{N} & integer & 17669 & $N<2^{15}$ (posiciones de 15 bits) \\
+\texttt{N\_32} & integer & 243079 & debe valer $\lfloor2^{32}/N\rfloor$ y ser $<2^{18}$ (se usa \texttt{to\_unsigned(N\_32,18)}) \\
+\texttt{WT} & integer & 66 & $\le127$ (direcci\'on de 7 bits de \texttt{position\_mem}) \\
+\texttt{SHAKE\_BYTE\_SWAP} & boolean & false & \texttt{true} si el XOF entrega el byte 0 en $[63:56]$ \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\begin{table}[H]
+\centering
+\caption{Puertos de \texttt{samplefxwtrej}.}\label{tab:p-rej}
+\begin{tabularx}{\linewidth}{@{}l l r >{\raggedright\arraybackslash}X@{}}
+\toprule
+Puerto & Sentido & Bits & Descripci\'on \\
+\midrule
+\texttt{clk}, \texttt{rst}, \texttt{start} & in & 1 & reloj, reset s\'incrono y pulso de inicio \\
+\texttt{shake\_din}, \texttt{shake\_valid}, \texttt{shake\_ready} & in/in/out & 64/1/1 & interfaz con el XOF \\
+\texttt{wr\_en}, \texttt{wr\_addr}, \texttt{wr\_data} & out & 1/7/15 & escritura en \texttt{position\_mem} (registrada) \\
+\texttt{rd\_addr} & out & 7 & direcci\'on de lectura de \texttt{position\_mem} (combinacional desde \texttt{i}) \\
+\texttt{rd\_data} & in & 15 & dato le\'ido, v\'alido un ciclo despu\'es de \texttt{rd\_addr} \\
+\texttt{sample\_done} & out & 1 & pulso: posiciones completas y bitmap limpio \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\begin{table}[H]
+\centering
+\caption{Constantes derivadas y se\~nales internas.}\label{tab:s-rej}
+\begin{tabularx}{\linewidth}{@{}l l l >{\raggedright\arraybackslash}X@{}}
+\toprule
+Nombre & Tipo / rango & Valor & Funci\'on \\
+\midrule
+\texttt{N\_REJ} & constante & 16\,767\,881 & umbral de rechazo $(2^{24}/N)\cdot N$ \\
+\texttt{NWB} & constante & 25 & palabras de 64 b por lote $(3\,WT+7)/8$ \\
+\texttt{NC} & constante & 66 & candidatos de 24 b por lote \\
+\texttt{buf} & 80 bits & -- & b\'ufer del \emph{gearbox}, bytes v\'alidos en los LSB \\
+\texttt{cnt} & 0 a 10 & -- & bytes v\'alidos en \texttt{buf} \\
+\texttt{bw} & 0 a \texttt{NWB} & -- & palabras del lote ya pedidas al XOF \\
+\texttt{bc} & 0 a \texttt{NC} & -- & candidatos del lote ya tomados \\
+\texttt{i} & 0 a \texttt{WT} & -- & posiciones aceptadas; despu\'es, \'indice de limpieza \\
+\texttt{u24} & 24 bits & -- & candidato \\
+\texttt{mult} & 42 bits & -- & $u24\cdot N_{32}$ \\
+\texttt{r} & 16 bits & -- & resto provisional, $r\in[0,2N)$ \\
+\texttt{posn} & 15 bits & -- & posici\'on final candidata \\
+\texttt{cl\_v} & 1 bit & -- & habilitaci\'on de limpieza, retrasada un ciclo \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{\emph{Gearbox} 64$\to$24}
+
+El b\'ufer \texttt{buf} almacena hasta 10 bytes (80 bits) con \texttt{cnt} bytes v\'alidos en los LSB. Cuando hay menos de 3 bytes se carga una palabra desplazada $8\cdot\texttt{cnt}$ bits y se combina con OR; despu\'es se extraen 3 bytes y el b\'ufer se desplaza 24 bits. El tama\~no de 10 bytes se debe al peor caso: $\texttt{cnt}\le2$ antes de cargar y $2+8=10$ despu\'es.
+
+\begin{lstlisting}[language=VHDL,caption={Carga y extracci\'on del \emph{gearbox} (S\_GET y S\_TAKE).}]
+-- S_GET: si hay menos de 3 bytes, cargar una palabra del XOF
+buf <= buf or std_logic_vector(shift_left(resize(unsigned(v_in), 80), 8*cnt));
+cnt <= cnt + 8;
+-- S_TAKE: candidato big-endian (primer byte del flujo = MSB)
+u24 <= unsigned(std_logic_vector'(buf(7 downto 0) & buf(15 downto 8) & buf(23 downto 16)));
+buf <= std_logic_vector'(x"000000" & buf(79 downto 24));
+cnt <= cnt - 3;
+\end{lstlisting}
+
+Como 3 y 8 son coprimos con per\'iodo $\mathrm{mcm}(3,8)=24$ bytes, el patr\'on se repite cada 8 candidatos y 3 palabras.
+
+\begin{table}[H]
+\centering
+\caption{Evoluci\'on del \emph{gearbox} en los primeros 8 candidatos de un lote.}\label{tab:gearbox}
+\begin{tabularx}{\linewidth}{@{}c l c c >{\raggedright\arraybackslash}X@{}}
+\toprule
+Candidato & Carga previa & \texttt{cnt} antes & \texttt{cnt} despu\'es & Bytes usados \\
+\midrule
+0 & palabra 0 & 8 & 5 & $w_0[0..2]$ \\
+1 & -- & 5 & 2 & $w_0[3..5]$ \\
+2 & palabra 1 & 10 & 7 & $w_0[6],w_0[7],w_1[0]$ (cruza palabras) \\
+3 & -- & 7 & 4 & $w_1[1..3]$ \\
+4 & -- & 4 & 1 & $w_1[4..6]$ \\
+5 & palabra 2 & 9 & 6 & $w_1[7],w_2[0],w_2[1]$ (cruza palabras) \\
+6 & -- & 6 & 3 & $w_2[2..4]$ \\
+7 & -- & 3 & 0 & $w_2[5..7]$ \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{FSM}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\linewidth]{fig_fsm_rej.pdf}
+\caption{FSM de \texttt{samplefxwtrej} (pesta\~na 3 del archivo draw.io).}\label{fig:fsm-rej}
+\end{figure}
+
+\begin{table}[H]
+\centering
+\caption{Estados de \texttt{samplefxwtrej}.}\label{tab:fsm-rej}
+\begin{tabularx}{\linewidth}{@{}l >{\raggedright\arraybackslash}X >{\raggedright\arraybackslash}X@{}}
+\toprule
+Estado & Acci\'on & Siguiente \\
+\midrule
+\texttt{IDLE} & si \texttt{start}: $i,\mathit{cnt},\mathit{bw},\mathit{bc}\gets0$; $\mathit{buf}\gets0$ & \texttt{S\_GET} \\
+\texttt{S\_GET} & si $\mathit{cnt}\ge3$ nada; si no y \texttt{shake\_valid}, carga una palabra & \texttt{S\_TAKE} si $\mathit{cnt}\ge3$ \\
+\texttt{S\_TAKE} & $u24\gets$ 3 bytes; $\mathit{buf}\gg24$; $\mathit{cnt}-3$; $\mathit{bc}+1$ & \texttt{S\_CHK} \\
+\texttt{S\_CHK} & $\mathit{mult}\gets u24\cdot N_{32}$; compara con \texttt{N\_REJ} & \texttt{S\_RED} si $u24<N_{rej}$; si no \texttt{S\_NEXT} \\
+\texttt{S\_RED} & $r\gets u24-q\cdot N$ (16 b), $q=\mathit{mult}[41{:}32]$ & \texttt{S\_FIX} \\
+\texttt{S\_FIX} & $\mathit{posn}\gets(r\ge N)\,?\,r-N:r$ & \texttt{S\_BMRD} \\
+\texttt{S\_BMRD} & \texttt{bm\_addr}$=\mathit{posn}$ (lanza la lectura) & \texttt{S\_BMCHK} \\
+\texttt{S\_BMCHK} & si \texttt{bm\_dout}$=0$: marca el bit, escribe \texttt{pos\_mem[i]}, $i\gets i+1$; si es duplicada, nada & \texttt{S\_DRAIN} si se acepta la \'ultima ($i=WT-1$); si no \texttt{S\_NEXT} \\
+\texttt{S\_NEXT} & si $\mathit{bc}=NC$: reinicia \texttt{buf}, \texttt{cnt}, \texttt{bw}, \texttt{bc} (descarta los 2 bytes de relleno) & \texttt{S\_GET} \\
+\texttt{S\_DRAIN} & descarta palabras del XOF hasta $\mathit{bw}=NWB$ & \texttt{CLEAN} con $i\gets WT-1$ \\
+\texttt{CLEAN} & \texttt{cl\_v}$\gets1$; $i\gets i-1$ & \texttt{CLEAN\_END} cuando $i=0$ \\
+\texttt{CLEAN\_END} & \texttt{cl\_v}$\gets0$ & \texttt{DONE} \\
+\texttt{DONE} & \texttt{sample\_done}$\gets1$ & \texttt{IDLE} \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\begin{algorithm}[H]
+\caption{FSM de \texttt{samplefxwtrej}}\label{alg:fsm-rej}
+\begin{algorithmic}[1]
+\State \textbf{estado} \texttt{IDLE}\textbf{:}
+  \If{$\texttt{start}=1$} \State $i,\mathit{cnt},\mathit{bw},\mathit{bc}\gets0$;\ $\mathit{buf}\gets0$;\ $\texttt{fsm}\gets\texttt{S\_GET}$ \EndIf
+\State \textbf{estado} \texttt{S\_GET}\textbf{:}
+  \If{$\mathit{cnt}\ge3$} \State $\texttt{fsm}\gets\texttt{S\_TAKE}$
+  \ElsIf{$\texttt{shake\_valid}=1$}
+    \State $\mathit{buf}\gets\mathit{buf}\mathbin{\mathrm{OR}}(w\ll8\,\mathit{cnt})$;\ $\mathit{cnt}\gets\mathit{cnt}+8$;\ $\mathit{bw}\gets\mathit{bw}+1$
+  \EndIf
+\State \textbf{estado} \texttt{S\_TAKE}\textbf{:}
+  \State $u_{24}\gets\mathit{buf}[7{:}0]\Vert\mathit{buf}[15{:}8]\Vert\mathit{buf}[23{:}16]$
+  \State $\mathit{buf}\gets\mathit{buf}\gg24$;\ $\mathit{cnt}\gets\mathit{cnt}-3$;\ $\mathit{bc}\gets\mathit{bc}+1$;\ $\texttt{fsm}\gets\texttt{S\_CHK}$
+\State \textbf{estado} \texttt{S\_CHK}\textbf{:}
+  \State $\mathit{mult}\gets u_{24}\cdot N_{32}$
+  \If{$u_{24}<N_{rej}$} \State $\texttt{fsm}\gets\texttt{S\_RED}$ \Else \State $\texttt{fsm}\gets\texttt{S\_NEXT}$ \EndIf
+\State \textbf{estado} \texttt{S\_RED}\textbf{:}
+  \State $r\gets(u_{24}-\mathit{mult}[41{:}32]\cdot n)\bmod2^{16}$;\ $\texttt{fsm}\gets\texttt{S\_FIX}$
+\State \textbf{estado} \texttt{S\_FIX}\textbf{:}
+  \If{$r\ge n$} \State $\mathit{posn}\gets r-n$ \Else \State $\mathit{posn}\gets r$ \EndIf
+  \State $\texttt{fsm}\gets\texttt{S\_BMRD}$
+\State \textbf{estado} \texttt{S\_BMRD}\textbf{:} \Comment{$\texttt{bm\_addr}=\mathit{posn}$} \State $\texttt{fsm}\gets\texttt{S\_BMCHK}$ \State \textbf{estado} \texttt{S\_BMCHK}\textbf{:} \Comment{$\texttt{bm\_dout}$ = bit ocupado}
+  \If{$\texttt{bm\_dout}=0$} \Comment{$\texttt{bm\_we}=1,\ \texttt{bm\_din}=1$}
+    \State $\mathit{pos\_mem}[i]\gets\mathit{posn}$;\ $i\gets i+1$
+    \If{$i=\omega-1$} \State $\texttt{fsm}\gets\texttt{S\_DRAIN}$ \Else \State $\texttt{fsm}\gets\texttt{S\_NEXT}$ \EndIf
+  \Else \State $\texttt{fsm}\gets\texttt{S\_NEXT}$ \Comment{duplicada}
+  \EndIf
+\State \textbf{estado} \texttt{S\_NEXT}\textbf{:}
+  \If{$\mathit{bc}=NC$} \State $\mathit{buf},\mathit{cnt},\mathit{bw},\mathit{bc}\gets0$ \EndIf
+  \State $\texttt{fsm}\gets\texttt{S\_GET}$
+\State \textbf{estado} \texttt{S\_DRAIN}\textbf{:}
+  \If{$\mathit{bw}=NWB$} \State $i\gets\omega-1$;\ $\texttt{fsm}\gets\texttt{CLEAN}$
+  \ElsIf{$\texttt{shake\_valid}=1$} \State $\mathit{bw}\gets\mathit{bw}+1$ \EndIf
+\State \textbf{estado} \texttt{CLEAN}\textbf{:}
+  \State $\texttt{cl\_v}\gets1$
+  \If{$i=0$} \State $\texttt{fsm}\gets\texttt{CLEAN\_END}$ \Else \State $i\gets i-1$ \EndIf
+\State \textbf{estado} \texttt{CLEAN\_END}\textbf{:} \State $\texttt{cl\_v}\gets0$;\ $\texttt{fsm}\gets\texttt{DONE}$ \State \textbf{estado} \texttt{DONE}\textbf{:} \State $\texttt{sample\_done}\gets1$;\ $\texttt{fsm}\gets\texttt{IDLE}$ \end{algorithmic}
+\end{algorithm}
+
+\subsection{Ruta de datos de Barrett}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\linewidth]{fig_dp_rej.pdf}
+\caption{Ruta de datos de \texttt{samplefxwtrej} (pesta\~na 6 del archivo draw.io).}\label{fig:dp-rej}
+\end{figure}
+
+La reducci\'on se reparte en tres estados para que cada ciclo contenga un solo operador aritm\'etico:
+
+\begin{table}[H]
+\centering
+\caption{Reparto de la reducci\'on de Barrett por estados.}\label{tab:barrett-hw}
+\begin{tabularx}{\linewidth}{@{}l >{\raggedright\arraybackslash}X l >{\raggedright\arraybackslash}X@{}}
+\toprule
+Estado & Operaci\'on & Registro destino & Operador \\
+\midrule
+\texttt{S\_CHK} & $\mathit{mult}\gets u24\times N_{32}$; comparaci\'on $u24<N_{rej}$ & \texttt{mult} (42 b) & multiplicador $24\times18$ y comparador de 24 bits \\
+\texttt{S\_RED} & $r\gets u24-\mathit{mult}[41{:}32]\times N$ & \texttt{r} (16 b) & multiplicador $10\times15$ y restador de 16 bits \\
+\texttt{S\_FIX} & $\mathit{posn}\gets(r\ge N)\,?\,r-N:r$ & \texttt{posn} (15 b) & comparador y restador de 16 bits \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\begin{lstlisting}[language=VHDL,caption={Estados S\_CHK, S\_RED y S\_FIX.}]
+when S_CHK =>
+  mult <= u24 * to_unsigned(N_32, 18);
+  if u24 < to_unsigned(N_REJ, 24) then fsm <= S_RED; else fsm <= S_NEXT; end if;
+when S_RED =>   -- q puede ser 1 menos que el real: r en [0, 2N)
+  r <= resize(u24, 16) - resize(mult(41 downto 32) * to_unsigned(N, 15), 16);
+  fsm <= S_FIX;
+when S_FIX =>
+  if r >= to_unsigned(N, 16) then posn <= resize(r - to_unsigned(N, 16), 15);
+  else                            posn <= resize(r, 15); end if;
+  fsm <= S_BMRD;
+\end{lstlisting}
+
+El truncado a 16 bits en \texttt{S\_RED} es correcto porque el valor real de $r$ es menor que $2N=35338<2^{16}$ (Tabla~\ref{tab:barrett}). Las operaciones no se ejecutan en el mismo ciclo, as\'i que el camino cr\'itico es un solo multiplicador.
+
+\subsection{Acceso al bitmap}
+
+El mismo puerto del bitmap sirve para consultar una posici\'on reci\'en calculada y para limpiar las posiciones almacenadas. La selecci\'on se hace con un multiplexor combinacional controlado por el estado:
+
+\begin{lstlisting}[language=VHDL,caption={Control del bitmap en samplefxwtrej.}]
+bm_addr <= posn when (fsm = S_BMRD or fsm = S_BMCHK) else rd_data;
+bm_we   <= '1' when ((fsm = S_BMCHK and bm_dout = '0') or cl_v = '1') else '0';
+bm_din  <= '1' when fsm = S_BMCHK else '0';
+\end{lstlisting}
+
+\begin{table}[H]
+\centering
+\caption{Valores de las se\~nales del bitmap por situaci\'on.}\label{tab:bm-ctl-rej}
+\begin{tabularx}{\linewidth}{@{}l l l l@{}}
+\toprule
+Situaci\'on & \texttt{bm\_addr} & \texttt{bm\_we} & \texttt{bm\_din} \\
+\midrule
+\texttt{S\_BMRD} (lectura) & \texttt{posn} & 0 & 0 \\
+\texttt{S\_BMCHK}, bit libre (marcar) & \texttt{posn} & 1 & 1 \\
+\texttt{S\_BMCHK}, bit ocupado (duplicada) & \texttt{posn} & 0 & 1 \\
+\texttt{CLEAN}/\texttt{CLEAN\_END} con \texttt{cl\_v=1} (limpiar) & \texttt{rd\_data} & 1 & 0 \\
+Resto & \texttt{rd\_data} & 0 & 0 \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\paragraph{Consulta y marca (\emph{test-and-set}).} La lectura es s\'incrona, as\'i que ocupa dos ciclos: en \texttt{S\_BMRD} se presenta la direcci\'on y al final del ciclo \texttt{bm\_dout} captura el bit; en \texttt{S\_BMCHK} se decide y, si el bit era 0, se escribe 1 en la misma direcci\'on. No hay riesgo de lectura-despu\'es-de-escritura incorrecta porque entre dos candidatos hay al menos \texttt{S\_NEXT} y \texttt{S\_GET}, y la escritura ocurre al final de \texttt{S\_BMCHK}, antes de la siguiente lectura.
+
+\paragraph{Limpieza.} \texttt{rd\_addr} es combinacional desde \texttt{i}, que baja de $WT-1$ a 0, y \texttt{position\_mem} devuelve el dato un ciclo despu\'es. Por eso \texttt{cl\_v} se activa un ciclo despu\'es de entrar a \texttt{CLEAN} y se desactiva un ciclo despu\'es de salir (\texttt{CLEAN\_END}): as\'i las $WT$ escrituras de ceros quedan alineadas con las $WT$ lecturas.
+
+\begin{table}[H]
+\centering
+\caption{Limpieza del bitmap en \texttt{samplefxwtrej} ($WT=66$). Entre par\'entesis, la posici\'on guardada en \texttt{position\_mem}.}\label{tab:clean-rej}
+\begin{tabularx}{\linewidth}{@{}l l l l l >{\raggedright\arraybackslash}X@{}}
+\toprule
+Ciclo & Estado & \texttt{rd\_addr} & \texttt{rd\_data} & \texttt{cl\_v} & Escritura en el bitmap \\
+\midrule
+0 & \texttt{CLEAN} & 65 & -- & 0 & ninguna \\
+1 & \texttt{CLEAN} & 64 & $p_{65}$ & 1 & $\mathrm{bm}[p_{65}]\gets0$ \\
+2 & \texttt{CLEAN} & 63 & $p_{64}$ & 1 & $\mathrm{bm}[p_{64}]\gets0$ \\
+$\vdots$ & $\vdots$ & $\vdots$ & $\vdots$ & $\vdots$ & $\vdots$ \\
+65 & \texttt{CLEAN} & 0 & $p_{1}$ & 1 & $\mathrm{bm}[p_{1}]\gets0$ \\
+66 & \texttt{CLEAN\_END} & 0 & $p_{0}$ & 1 & $\mathrm{bm}[p_{0}]\gets0$ \\
+67 & \texttt{DONE} & -- & -- & 0 & ninguna; se asigna \texttt{sample\_done} \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Casos particulares}
+
+\begin{table}[H]
+\centering
+\caption{Casos particulares de \texttt{samplefxwtrej} y su tratamiento.}\label{tab:casos-rej}
+\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{3.6cm} >{\raggedright\arraybackslash}X >{\raggedright\arraybackslash}X@{}}
+\toprule
+Caso & Comportamiento & Ruta de la FSM \\
+\midrule
+Candidato rechazado ($u24\ge N_{rej}$) & no se calcula la posici\'on; se pasa al siguiente candidato & \texttt{S\_CHK}$\to$\texttt{S\_NEXT} (4 ciclos por candidato) \\
+Posici\'on duplicada & se ignora el candidato sin marcar ni escribir & \texttt{S\_BMCHK}$\to$\texttt{S\_NEXT} \\
+Se agotan los 66 candidatos y faltan posiciones & \texttt{buf}, \texttt{cnt}, \texttt{bw}, \texttt{bc} se reinician (los 2 bytes de relleno se descartan) y se pide un lote nuevo & \texttt{S\_NEXT} con $\mathit{bc}=NC$ \\
+Se completan las 66 posiciones antes de agotar el lote & se piden y descartan las palabras que falten hasta $\mathit{bw}=NWB$ & \texttt{S\_DRAIN} \\
+Se completan las 66 posiciones con el \'ultimo candidato del lote & \texttt{bw} ya vale 25, as\'i que \texttt{S\_DRAIN} termina de inmediato; los 2 bytes que quedan en \texttt{buf} se limpian en la llamada siguiente (\texttt{IDLE}) & \texttt{S\_BMCHK}$\to$\texttt{S\_DRAIN}$\to$\texttt{CLEAN} \\
+XOF sin dato (\texttt{shake\_valid=0}) & la FSM espera en \texttt{S\_GET} o \texttt{S\_DRAIN} sin cambiar de estado & bucle en el mismo estado \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Temporizaci\'on y recursos}
+
+\begin{table}[H]
+\centering
+\caption{Latencia de \texttt{samplefxwtrej} sin frenado del XOF (estimaci\'on).}\label{tab:t-rej}
+\begin{tabularx}{\linewidth}{@{}l r >{\raggedright\arraybackslash}X@{}}
+\toprule
+Fase & Ciclos & C\'alculo \\
+\midrule
+Candidato aceptado & 8 & \texttt{GET, TAKE, CHK, RED, FIX, BMRD, BMCHK, NEXT} \\
+Candidato rechazado & 4 & \texttt{GET, TAKE, CHK, NEXT} \\
+Candidato duplicado & 8 & igual que el aceptado \\
+Carga de palabras & $+1$ por palabra & 25 por lote \\
+Limpieza & 68 & $66+2$ (\texttt{CLEAN}$\times66$ y \texttt{CLEAN\_END}, m\'as \texttt{DONE}) \\
+Total t\'ipico ($\approx66$ aceptados) & $\approx620$ & $66\cdot8+25+68$ \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\begin{table}[H]
+\centering
+\caption{Recursos estimados de \texttt{samplefxwtrej}.}\label{tab:rec-rej}
+\begin{tabularx}{\linewidth}{@{}l l >{\raggedright\arraybackslash}X@{}}
+\toprule
+Recurso & Cantidad & Detalle \\
+\midrule
+Bitmap & $\approx3$ bloques M9K & $17669\times1$ bits en organizaci\'on $8192\times1$ \\
+Multiplicadores & 2 & $24\times18$ y $10\times15$ (se infieren en bloques DSP o l\'ogica seg\'un el dispositivo) \\
+Registros & $\approx80+24+42+16+15+\ldots$ & \texttt{buf}, \texttt{u24}, \texttt{mult}, \texttt{r}, \texttt{posn}, contadores y FSM \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Decisiones de dise\~no y configuraci\'on VHDL}
+
+\begin{table}[H]
+\centering
+\caption{Decisiones de dise\~no en \texttt{samplefxwtrej}.}\label{tab:dec-rej}
+\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{3.3cm} >{\raggedright\arraybackslash}X >{\raggedright\arraybackslash}X@{}}
+\toprule
+Decisi\'on & Configuraci\'on & Motivo \\
+\midrule
+Bitmap como RAM de 1 bit & \texttt{type bm\_type is array (0 to N-1) of std\_logic\_vector(0 downto 0)} con \texttt{attribute ramstyle of bm\_mem : signal is "M9K, no\_rw\_check"} & fuerza el uso de bloques M9K (no registros) y evita l\'ogica de \emph{bypass} para lectura-durante-escritura \\
+Lectura s\'incrona del bitmap & \texttt{bm\_dout <= bm\_mem(to\_integer(bm\_addr))(0)} dentro del proceso con \texttt{rising\_edge} & requisito para inferir RAM; fija la latencia de 1 ciclo y los dos estados \texttt{S\_BMRD}/\texttt{S\_BMCHK} \\
+Valor inicial del bitmap & \texttt{signal bm\_mem : bm\_type := (others => "0")} & el bitmap parte en cero tras configurar la FPGA; se mantiene con la limpieza final \\
+Barrett repartido en 3 estados & un operador aritm\'etico por ciclo & camino cr\'itico = un multiplicador; $f_{max}$ alta con control sencillo \\
+Producto truncado a 16 bits & \texttt{resize(..., 16)} en \texttt{S\_RED} & valor real $<2N<2^{16}$; ahorra ancho de restador \\
+\texttt{N\_32} como generic & \texttt{N\_32 : integer := 243079} & evita una divisi\'on en s\'intesis, pero debe mantenerse coherente con \texttt{N} \\
+\texttt{shift\_left(resize(...,80), 8*cnt)} & desplazamiento variable de 80 bits & carga la palabra en la posici\'on correcta del b\'ufer (barrel shifter de $\le3$ posiciones activas) \\
+\texttt{rd\_addr} combinacional & \texttt{rd\_addr <= to\_unsigned(i, 7)} & el \'indice \texttt{i} ya es un registro; se evita un registro de direcci\'on extra \\
+Candidato big-endian & \texttt{buf(7..0) \& buf(15..8) \& buf(23..16)} & reproduce $b_0\cdot2^{16}+b_1\cdot2^8+b_2$ de la referencia \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+%---------------------------------------------------------------------
+\section{M\'odulo \texttt{samplefxwtmod}}\label{sec:hw-mod}
+%---------------------------------------------------------------------
+
+\subsection{Interfaz}
+
+\begin{table}[H]
+\centering
+\caption{Generics de \texttt{samplefxwtmod}.}\label{tab:g-mod}
+\begin{tabularx}{\linewidth}{@{}l l r >{\raggedright\arraybackslash}X@{}}
+\toprule
+Generic & Tipo & Defecto & Restricci\'on \\
+\midrule
+\texttt{N} & integer & 17669 & $N<2^{15}$; \texttt{m\_cnt} y \texttt{s1\_m} son de 15 bits \\
+\texttt{WT} & integer & 75 & $\le127$ (direcci\'on de 7 bits de \texttt{position\_mem}) \\
+\texttt{SHAKE\_BYTE\_SWAP} & boolean & false & \texttt{true} si el XOF entrega el byte 0 en $[63:56]$ \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Los puertos son los mismos que los de \texttt{samplefxwtrej} (Tabla~\ref{tab:p-rej}): XOF de 64 bits con valid/ready, escritura registrada y lectura de \texttt{position\_mem}, y pulso \texttt{sample\_done}. La constante derivada es \texttt{NW = (WT + 1) / 2 = 38}, el n\'umero de palabras de 64 bits por llamada.
+
+\begin{table}[H]
+\centering
+\caption{Se\~nales internas de \texttt{samplefxwtmod}.}\label{tab:s-mod}
+\begin{tabularx}{\linewidth}{@{}l l >{\raggedright\arraybackslash}X@{}}
+\toprule
+Se\~nal & Tipo / rango & Funci\'on \\
+\midrule
+\texttt{word}, \texttt{word\_v}, \texttt{half} & 64 b, 1 b, 1 b & registro de la palabra actual, su validez y la mitad en curso (0: bajo, 1: alto) \\
+\texttt{widx} & 0 a \texttt{NW} & palabras aceptadas del XOF \\
+\texttt{idx} & 0 a \texttt{WT} & enteros de 32 bits emitidos \\
+\texttt{m\_cnt} & 15 b & vale $N-\mathit{idx}$ (contador descendente) \\
+\texttt{consume}, \texttt{will\_free}, \texttt{ready\_i} & 1 b (combinacional) & control del \emph{gearbox} \\
+\texttt{s1\_v}, \texttt{s1\_u32}, \texttt{s1\_m}, \texttt{s1\_i} & 1/32/15/7 b & etapa 1 del pipeline (selecci\'on) \\
+\texttt{s2\_v}, \texttt{s2\_mult}, \texttt{s2\_i} & 1/47/7 b & etapa 2 (producto) \\
+\texttt{wcnt} & 0 a \texttt{WT} & escrituras de la fase 1 completadas \\
+\texttt{k} & 0 a \texttt{WT-1} & \'indice descendente de las fases 2 y 3 \\
+\texttt{cur} & 15 b & posici\'on cruda le\'ida en la fase 2 \\
+\texttt{final\_pos} & 15 b (combinacional) & posici\'on definitiva: $k$ si hay duplicado, \texttt{cur} si no \\
+\texttt{cl\_v} & 1 b & habilitaci\'on de limpieza (retrasada un ciclo) \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Fase 1: \emph{gearbox} 64$\to$32 y pipeline}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\linewidth]{fig_dp_mod.pdf}
+\caption{Ruta de datos de \texttt{samplefxwtmod} (pesta\~na 5 del archivo draw.io).}\label{fig:dp-mod}
+\end{figure}
+
+\paragraph{Control del \emph{gearbox}.} El registro \texttt{word} guarda una palabra y se consume en dos mitades, la baja primero (orden little-endian). Las ecuaciones de control son:
+
+\begin{lstlisting}[language=VHDL,caption={Control del gearbox de samplefxwtmod.}]
+consume   <= '1' when (fsm = P1 and word_v = '1' and idx < WT) else '0';
+will_free <= '1' when (consume = '1' and (half = '1' or idx = WT-1)) else '0';
+ready_i   <= '1' when (fsm = P1 and widx < NW
+                       and (word_v = '0' or will_free = '1')) else '0';
+\end{lstlisting}
+
+\begin{table}[H]
+\centering
+\caption{Significado de las se\~nales del \emph{gearbox}.}\label{tab:gb-mod}
+\begin{tabularx}{\linewidth}{@{}l >{\raggedright\arraybackslash}X@{}}
+\toprule
+Se\~nal & Condici\'on \\
+\midrule
+\texttt{consume} & hay palabra v\'alida y todav\'ia faltan enteros por emitir \\
+\texttt{will\_free} & este ciclo se emite la \'ultima mitad de la palabra: la mitad alta, o el \'ultimo entero ($\mathit{idx}=WT-1$, que es la mitad baja de la palabra 37) \\
+\texttt{ready\_i} & se puede aceptar una palabra: el registro est\'a vac\'io o se vaciar\'a en este mismo ciclo \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Con \texttt{will\_free} en \texttt{ready\_i}, la palabra siguiente entra en el mismo flanco en que sale la anterior, lo que sostiene \emph{un entero de 32 bits por ciclo}. Como $WT=75$ es impar, la palabra 37 solo aporta su mitad baja; \texttt{will\_free} se activa por $\mathit{idx}=WT-1$ y la mitad alta (los 4 bytes de relleno) se descarta sin pedir ninguna palabra m\'as, de modo que se consumen exactamente 38.
+
+\paragraph{Prioridad de asignaciones.} Si en un mismo ciclo se vac\'ia y se carga el registro, la carga debe ganar. En el c\'odigo la carga (\texttt{word\_v <= '1'}, \texttt{half <= '0'}) aparece despu\'es del vaciado (\texttt{word\_v <= '0'}) dentro del proceso; en VHDL prevalece la \'ultima asignaci\'on de una se\~nal en un proceso.
+
+\paragraph{Pipeline.} Cada entero emitido atraviesa tres etapas registradas:
+
+\begin{table}[H]
+\centering
+\caption{Etapas del pipeline de la fase 1.}\label{tab:pipe-mod}
+\begin{tabularx}{\linewidth}{@{}l l >{\raggedright\arraybackslash}X >{\raggedright\arraybackslash}X@{}}
+\toprule
+Etapa & Registros & Operaci\'on & Observaci\'on \\
+\midrule
+E0 (consumo) & \texttt{s1\_u32}, \texttt{s1\_m}, \texttt{s1\_i} & selecciona la mitad con \texttt{half}; captura $N-i$ e $i$; \texttt{m\_cnt}$\gets$\texttt{m\_cnt}$-1$ & el contador descendente evita un restador \\
+E1 (producto) & \texttt{s2\_mult}, \texttt{s2\_i} & $\mathit{s1\_u32}\times\mathit{s1\_m}$ (32$\times$15 bits, 47 bits) & se calcula en todos los ciclos; \texttt{s2\_v} indica validez \\
+E2 (escritura) & \texttt{wr\_en\_i}, \texttt{wr\_addr\_i}, \texttt{wr\_data\_i} & \texttt{s2\_mult(46..32)} $+$ \texttt{s2\_i}; \texttt{wcnt}$\gets$\texttt{wcnt}$+1$ & escribe $\mathrm{supp}[i]$ en \texttt{position\_mem} \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\begin{table}[H]
+\centering
+\caption{Primeros ciclos de la fase 1 (la numeraci\'on empieza en el primer ciclo en \texttt{P1}).}\label{tab:t-p1}
+\begin{tabularx}{\linewidth}{@{}c >{\raggedright\arraybackslash}X c c c@{}}
+\toprule
+Ciclo & Evento en el \emph{gearbox} & E0 & E1 & Escritura \\
+\midrule
+0 & \texttt{ready\_i=1}, se carga $w_0$ & -- & -- & -- \\
+1 & consume mitad baja de $w_0$ (idx 0) & -- & -- & -- \\
+2 & consume mitad alta de $w_0$ (idx 1); se carga $w_1$ (\texttt{will\_free}) & idx 0 & -- & -- \\
+3 & consume mitad baja de $w_1$ (idx 2) & idx 1 & idx 0 & -- \\
+4 & consume mitad alta de $w_1$ (idx 3); se carga $w_2$ & idx 2 & idx 1 & idx 0 \\
+$\vdots$ & $\vdots$ & $\vdots$ & $\vdots$ & $\vdots$ \\
+75 & consume idx 74 (mitad baja de $w_{37}$) & idx 73 & idx 72 & idx 71 \\
+78 & -- & -- & -- & idx 74; \texttt{wcnt}$=75$ visible, la FSM sale de \texttt{P1} \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+La FSM abandona \texttt{P1} cuando $\mathit{wcnt}=WT$, es decir, cuando el pipeline est\'a vac\'io y las 75 posiciones crudas ya est\'an (o se escriben en ese mismo ciclo) en \texttt{position\_mem}.
+
+\subsection{Fase 2: sustituci\'on de duplicados}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\linewidth]{fig_fsm_mod.pdf}
+\caption{FSM de \texttt{samplefxwtmod} (pesta\~na 2 del archivo draw.io).}\label{fig:fsm-mod}
+\end{figure}
+
+La fase 2 procesa $k=WT-1,\dots,0$ en tres ciclos por posici\'on. Los tres ciclos son necesarios porque hay dos lecturas s\'incronas encadenadas: la posici\'on se lee de \texttt{position\_mem} y luego se usa como direcci\'on del bitmap.
+
+\begin{table}[H]
+\centering
+\caption{Los tres ciclos de la fase 2 para una posici\'on $k$.}\label{tab:p2}
+\begin{tabularx}{\linewidth}{@{}l >{\raggedright\arraybackslash}X >{\raggedright\arraybackslash}X >{\raggedright\arraybackslash}X@{}}
+\toprule
+Estado & Lectura / datos disponibles & Acci\'on & Memorias \\
+\midrule
+\texttt{P2\_RD} & \texttt{rd\_addr}$=k$ (combinacional) & -- & \texttt{position\_mem} captura la lectura al final del ciclo \\
+\texttt{P2\_BM} & \texttt{rd\_data}$=\mathrm{supp}[k]$ & $\mathit{cur}\gets$\texttt{rd\_data}; \texttt{bm\_addr}$=$\texttt{rd\_data} & el bitmap captura \texttt{bm\_dout} al final del ciclo \\
+\texttt{P2\_DEC} & \texttt{bm\_dout}$=$ bit ocupado & \texttt{final\_pos}$=(\texttt{bm\_dout}=1)\,?\,k:\mathit{cur}$; \texttt{wr\_en\_i}$\gets1$, \texttt{wr\_data\_i}$\gets$\texttt{final\_pos} & \texttt{bm\_addr}$=$\texttt{final\_pos}, \texttt{bm\_we}$=1$, \texttt{bm\_din}$=1$: se marca el bit \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\begin{lstlisting}[language=VHDL,caption={Selecci\'on de la posici\'on definitiva y control del bitmap.}]
+-- duplicado -> la posicion pasa a ser k; si no, se queda el valor crudo
+final_pos <= to_unsigned(k, 15) when bm_dout = '1' else cur;
+
+rd_addr <= to_unsigned(k, 7);
+bm_addr <= final_pos when fsm = P2_DEC else rd_data;
+bm_we   <= '1' when (fsm = P2_DEC or cl_v = '1') else '0';
+bm_din  <= '1' when fsm = P2_DEC else '0';
+\end{lstlisting}
+
+La sustituci\'on por $k$ es un \emph{multiplexor de datos}, no una rama de control: la FSM ejecuta siempre los mismos tres estados, de modo que el tiempo es independiente de los datos (225 ciclos para las 75 posiciones).
+
+\begin{table}[H]
+\centering
+\caption{Valores de las se\~nales del bitmap por situaci\'on.}\label{tab:bm-ctl-mod}
+\begin{tabularx}{\linewidth}{@{}l l l l@{}}
+\toprule
+Situaci\'on & \texttt{bm\_addr} & \texttt{bm\_we} & \texttt{bm\_din} \\
+\midrule
+\texttt{P2\_BM} (lectura) & \texttt{rd\_data} & 0 & 0 \\
+\texttt{P2\_DEC} (marcar) & \texttt{final\_pos} & 1 & 1 \\
+\texttt{CLEAN}/\texttt{CLEAN\_END} con \texttt{cl\_v=1} (limpiar) & \texttt{rd\_data} & 1 & 0 \\
+Resto & \texttt{rd\_data} & 0 & 0 \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\paragraph{Ausencia de riesgos de datos.} La escritura de \texttt{position\_mem} para $k$ es registrada y ocurre durante el \texttt{P2\_RD} de $k-1$, que lee la direcci\'on $k-1$: no hay colisi\'on. La escritura del bitmap para $k$ termina al final de \texttt{P2\_DEC}; la lectura del bitmap de $k-1$ ocurre dos ciclos despu\'es (final de \texttt{P2\_BM}), de modo que ya ve el bit marcado. Esto es lo que garantiza que un duplicado entre posiciones consecutivas se detecte.
+
+\subsection{Fase 3: limpieza}
+
+Se recorren las posiciones finales con $k$ de $WT-1$ a 0, leyendo \texttt{position\_mem} y escribiendo cero en el bitmap, con el mismo esquema de \texttt{cl\_v} retrasado que en \texttt{samplefxwtrej} (Tabla~\ref{tab:clean-rej}): 75 ciclos en \texttt{CLEAN}, uno en \texttt{CLEAN\_END} y \texttt{DONE}.
+
+\begin{algorithm}[H]
+\caption{FSM de \texttt{samplefxwtmod}}\label{alg:fsm-mod}
+\begin{algorithmic}[1]
+\State \textbf{estado} \texttt{IDLE}\textbf{:}
+  \If{$\texttt{start}=1$}
+    \State $\mathit{idx},\mathit{widx},\mathit{wcnt}\gets0$;\ $\mathit{word\_v}\gets0$;\ $\mathit{half}\gets0$;\ $m\_cnt\gets n$;\ $\texttt{fsm}\gets\texttt{P1}$
+  \EndIf
+\State \textbf{estado} \texttt{P1}\textbf{:}
+  \If{$\mathit{consume}=1$}
+    \State $s1\gets(\mathit{word}[\mathit{half}],\,m\_cnt,\,\mathit{idx})$;\ $m\_cnt\gets m\_cnt-1$;\ $\mathit{idx}\gets\mathit{idx}+1$
+    \If{$\mathit{will\_free}=1$} \State $\mathit{word\_v}\gets0$;\ $\mathit{half}\gets0$ \Else \State $\mathit{half}\gets1$ \EndIf
+  \EndIf
+  \If{$\texttt{ready\_i}=1\wedge\texttt{shake\_valid}=1$} \Comment{gana sobre el vaciado}
+    \State $\mathit{word}\gets\texttt{shake\_din}$;\ $\mathit{word\_v}\gets1$;\ $\mathit{half}\gets0$;\ $\mathit{widx}\gets\mathit{widx}+1$
+  \EndIf
+  \If{$\mathit{wcnt}=\omega$} \State $k\gets\omega-1$;\ $\texttt{fsm}\gets\texttt{P2\_RD}$ \EndIf
+\State \textbf{estado} \texttt{P2\_RD}\textbf{:} \State $\texttt{fsm}\gets\texttt{P2\_BM}$ \State \textbf{estado} \texttt{P2\_BM}\textbf{:} \State $\mathit{cur}\gets\texttt{rd\_data}$;\ $\texttt{fsm}\gets\texttt{P2\_DEC}$ \State \textbf{estado} \texttt{P2\_DEC}\textbf{:}
+  \State $\mathit{final\_pos}\gets(\texttt{bm\_dout}=1)\,?\,k:\mathit{cur}$
+  \State $\mathit{pos\_mem}[k]\gets\mathit{final\_pos}$;\ $\mathit{bm}[\mathit{final\_pos}]\gets1$
+  \If{$k=0$} \State $k\gets\omega-1$;\ $\texttt{fsm}\gets\texttt{CLEAN}$ \Else \State $k\gets k-1$;\ $\texttt{fsm}\gets\texttt{P2\_RD}$ \EndIf
+\State \textbf{estado} \texttt{CLEAN}\textbf{:}
+  \State $\texttt{cl\_v}\gets1$
+  \If{$k=0$} \State $\texttt{fsm}\gets\texttt{CLEAN\_END}$ \Else \State $k\gets k-1$ \EndIf
+\State \textbf{estado} \texttt{CLEAN\_END}\textbf{:} \State $\texttt{cl\_v}\gets0$;\ $\texttt{fsm}\gets\texttt{DONE}$ \State \textbf{estado} \texttt{DONE}\textbf{:} \State $\texttt{sample\_done}\gets1$;\ $\texttt{fsm}\gets\texttt{IDLE}$ \Statex \textbf{Cada ciclo, fuera de la FSM (pipeline de la fase 1):}
+\State $s2\gets(s1_{u32}\cdot s1_{m},\,s1_{i},\,s1_{v})$
+\If{$s2_{v}=1$} \State $\mathit{pos\_mem}[s2_i]\gets s2_{\mathit{mult}}[46{:}32]+s2_i$;\ $\mathit{wcnt}\gets\mathit{wcnt}+1$ \EndIf
+\end{algorithmic}
+\end{algorithm}
+
+\subsection{Temporizaci\'on y recursos}
+
+\begin{table}[H]
+\centering
+\caption{Latencia de \texttt{samplefxwtmod} sin frenado del XOF (estimaci\'on).}\label{tab:t-mod}
+\begin{tabularx}{\linewidth}{@{}l r >{\raggedright\arraybackslash}X@{}}
+\toprule
+Fase & Ciclos & C\'alculo \\
+\midrule
+\texttt{P1} & $\approx78$ & 1 ciclo de carga, 75 enteros a 1 por ciclo y 3 ciclos de pipeline \\
+\texttt{P2} & 225 & $3\times75$ \\
+\texttt{CLEAN} + \texttt{CLEAN\_END} + \texttt{DONE} & 77 & $75+1+1$ \\
+Total & $\approx380$ & independiente de los datos \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\begin{table}[H]
+\centering
+\caption{Recursos estimados de \texttt{samplefxwtmod}.}\label{tab:rec-mod}
+\begin{tabularx}{\linewidth}{@{}l l >{\raggedright\arraybackslash}X@{}}
+\toprule
+Recurso & Cantidad & Detalle \\
+\midrule
+Bitmap & $\approx3$ bloques M9K & $17669\times1$ bits \\
+Multiplicadores & 1 & $32\times15$ bits (se infiere en bloques DSP o l\'ogica) \\
+Registros de pipeline & $\approx32+15+7+47+7+\ldots$ & \texttt{s1\_*}, \texttt{s2\_*}, \texttt{word}, \texttt{m\_cnt}, \texttt{cur} \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Decisiones de dise\~no y configuraci\'on VHDL}
+
+\begin{table}[H]
+\centering
+\caption{Decisiones de dise\~no en \texttt{samplefxwtmod}.}\label{tab:dec-mod}
+\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{3.3cm} >{\raggedright\arraybackslash}X >{\raggedright\arraybackslash}X@{}}
+\toprule
+Decisi\'on & Configuraci\'on & Motivo \\
+\midrule
+Mismo bitmap que \texttt{samplefxwtrej} & \texttt{ramstyle = "M9K, no\_rw\_check"}, valor inicial \texttt{"0"}, lectura s\'incrona & comportamiento y mapeo id\'enticos; lectura y escritura en el mismo ciclo no ocurren sobre la misma direcci\'on \\
+\texttt{m\_cnt} descendente de 15 bits & \texttt{m\_cnt <= m\_cnt - 1} por entero emitido & evita restar $N-\mathit{idx}$ en cada ciclo \\
+Pipeline de 3 etapas & registros \texttt{s1\_*}, \texttt{s2\_*} y escritura registrada & el multiplicador $32\times15$ queda aislado entre registros; 1 entero por ciclo \\
+Producto calculado siempre & \texttt{s2\_mult <= s1\_u32 * s1\_m} sin condicional & elimina un enable en la ruta cr\'itica; el resultado solo se usa con \texttt{s2\_v=1} \\
+\texttt{ready\_i} con \texttt{will\_free} & carga y vaciado simult\'aneos & mantiene el caudal de 1 entero por ciclo con un solo registro de 64 bits \\
+Sustituci\'on por multiplexor & \texttt{final\_pos <= k when bm\_dout = '1' else cur} & tiempo constante y sin ramas dependientes de los datos \\
+3 ciclos por posici\'on & estados \texttt{P2\_RD}, \texttt{P2\_BM}, \texttt{P2\_DEC} & resuelve la dependencia de dos lecturas s\'incronas en serie sin l\'ogica de reenv\'io (\emph{forwarding}) \\
+Un solo puerto de escritura registrado & \texttt{wr\_en\_i} lo usan la etapa E2 (fase 1) y \texttt{P2\_DEC} (fase 2) & las fases no se solapan: el pipeline est\'a vac\'io cuando $\mathit{wcnt}=WT$ \\
+Rangos de enteros & \texttt{widx: 0 to NW}, \texttt{idx: 0 to WT}, \texttt{k: 0 to WT-1} & contadores m\'inimos y detecci\'on de desbordes en simulaci\'on \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+%---------------------------------------------------------------------
+\section{Memorias}\label{sec:hw-mem}
+%---------------------------------------------------------------------
+
+Las tres memorias son RAM s\'incronas inferidas desde VHDL y mapeadas a bloques M9K (atributo \texttt{ramstyle}). No tienen FSM propia: su comportamiento es el modelo de la Sec.~\ref{sec:t-mem}. La secuencia de acceso la imponen las FSM de los m\'odulos que las usan, y los protocolos resultantes se describen en la Sec.~\ref{sec:protocolos}.
+
+\subsection{\texttt{position\_mem}: soporte de vectores dispersos}
+
+\begin{table}[H]
+\centering
+\caption{Par\'ametros y puertos de \texttt{position\_mem}.}\label{tab:pm}
+\begin{tabularx}{\linewidth}{@{}l l >{\raggedright\arraybackslash}X@{}}
+\toprule
+Elemento & Valor & Comentario \\
+\midrule
+\texttt{DATA\_WIDTH} & 15 & posiciones $0\ldots17668<2^{15}$ \\
+\texttt{ADDR\_WIDTH} & 7 & 128 entradas $\ge75$ posiciones \\
+Escritura & \texttt{we}, \texttt{wr\_addr}, \texttt{din} & la maneja el muestreador (salida registrada) \\
+Lectura & \texttt{rd\_addr}, \texttt{dout} & latencia de 1 ciclo; la usa primero el muestreador (fase 2, limpieza) y despu\'es el consumidor \\
+Capacidad & $128\times15=1920$ bits & 1 bloque M9K \\
+Valor inicial & \texttt{(others => (others => '0'))} & contenido cero tras configurar la FPGA \\
+Atributo & \texttt{ramstyle = "M9K, no\_rw\_check"} & mapeo a M9K sin l\'ogica de \emph{bypass} \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\begin{lstlisting}[language=VHDL,caption={Proceso de \texttt{position\_mem}.}]
+process(clk)
+begin
+  if rising_edge(clk) then
+    if we = '1' then
+      mem(to_integer(wr_addr)) <= din;
+    end if;
+    dout <= mem(to_integer(rd_addr));   -- dato viejo si rd_addr = wr_addr
+  end if;
+end process;
+\end{lstlisting}
+
+\paragraph{Decisiones.}
+(i) Una instancia por vector disperso que deba conservarse (por ejemplo $x$, $y$, y el conjunto $r_1$, $r_2$, $e$ seg\'un el uso); si dos m\'odulos comparten el puerto de lectura, el multiplexor de \texttt{rd\_addr} va en el m\'odulo superior.
+(ii) Se escribe con la salida registrada del muestreador, de modo que la memoria no ve l\'ogica combinacional del dato.
+(iii) La profundidad es potencia de 2 (128) porque el desperdicio es irrelevante frente a un M9K.
+
+\subsection{\texttt{ram64\_sdp}: vectores densos y resultados}
+
+\begin{table}[H]
+\centering
+\caption{Par\'ametros y puertos de \texttt{ram64\_sdp}.}\label{tab:sdp}
+\begin{tabularx}{\linewidth}{@{}l l >{\raggedright\arraybackslash}X@{}}
+\toprule
+Elemento & Valor & Comentario \\
+\midrule
+\texttt{DATA\_WIDTH} & 64 & palabra del vector \\
+\texttt{DEPTH} & 277 & profundidad exacta de un vector de HQC-128 (no se redondea a 512) \\
+\texttt{ADDR\_W} & 9 & $2^9=512\ge277$ \\
+Escritura & \texttt{we}, \texttt{waddr}, \texttt{wdata} & \texttt{sample\_vect} o \texttt{poly\_mul2} (memorias de resultado) \\
+Lectura & \texttt{raddr}, \texttt{rdata} & \texttt{poly\_mul2} o consumidores; latencia 1 \\
+Atributo & \texttt{ramstyle = "M9K, no\_rw\_check"} & lectura y escritura de la misma direcci\'on y ciclo no est\'a definida; en HQC nunca ocurre (fases distintas) \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+La ventaja de dos puertos independientes (uno de escritura y uno de lectura) es que \emph{no se multiplexan direcciones} entre el escritor y el lector: \texttt{sample\_vect} escribe por un puerto mientras \texttt{poly\_mul2} lee por el otro. Si dos m\'odulos escriben o leen la misma memoria, el multiplexor va en el m\'odulo superior.
+
+\subsection{\texttt{ram64\_tdp}: acumulador de \texttt{poly\_mul2}}
+
+\begin{table}[H]
+\centering
+\caption{Par\'ametros y puertos de \texttt{ram64\_tdp}.}\label{tab:tdp}
+\begin{tabularx}{\linewidth}{@{}l l >{\raggedright\arraybackslash}X@{}}
+\toprule
+Elemento & Valor & Comentario \\
+\midrule
+\texttt{DATA\_WIDTH} & 64 & -- \\
+\texttt{DEPTH} & 554 & $2\times277$ palabras; el producto sin reducir tiene grado $\le2n-2$ \\
+\texttt{ADDR\_W} & 10 & $2^{10}=1024\ge554$ \\
+Puertos & 1 y 2, cada uno con \texttt{we}, \texttt{addr}, \texttt{din}, \texttt{dout} & doble puerto verdadero: ambos pueden leer y escribir \\
+Lectura & antes de escritura (\emph{old data}) en cada puerto & el valor le\'ido es el anterior a la escritura del mismo ciclo \\
+Reloj & uno solo & ambos puertos son s\'incronos con \texttt{clk} \\
+Sin puerto de limpieza & -- & \texttt{poly\_mul2} inicializa el acumulador en su primera pasada \\
+Atributo & \texttt{ramstyle = "M9K, no\_rw\_check"} sobre la variable compartida & sin \emph{bypass} para accesos cruzados entre puertos \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\begin{lstlisting}[language=VHDL,caption={Memoria de doble puerto verdadero con variable compartida.}]
+type ram_type is array (0 to DEPTH - 1) of std_logic_vector(DATA_WIDTH - 1 downto 0);
+shared variable ram : ram_type := (others => (others => '0'));
+attribute ramstyle : string;
+attribute ramstyle of ram : variable is "M9K, no_rw_check";
+...
+process(clk)  -- puerto 1 (el puerto 2 es identico con we_2/addr_2/din_2/dout_2)
+begin
+  if rising_edge(clk) then
+    dout_1 <= ram(to_integer(addr_1));            -- primero lee
+    if we_1 = '1' then ram(to_integer(addr_1)) := din_1; end if;
+  end if;
+end process;
+\end{lstlisting}
+
+\paragraph{Por qu\'e una variable compartida.} Dos procesos distintos (uno por puerto) escriben el mismo arreglo; una se\~nal con dos procesos escritores ser\'ia un conflicto de drivers, mientras que una variable compartida modela una memoria con dos puertos y es la plantilla de inferencia de RAM de doble puerto verdadero de Quartus. En VHDL-2008 las variables compartidas deben ser de tipo protegido: con esa versi\'on activa, algunos compiladores y simuladores rechazan esta descripci\'on (Sec.~\ref{sec:riesgos}).
+
+\subsection{Ocupaci\'on de bloques de memoria}
+
+\begin{table}[H]
+\centering
+\caption{Estimaci\'on de bloques M9K (9216 bits por bloque). Los valores dependen de la organizaci\'on que elija el compilador; confirmar en el informe del \emph{fitter}.}\label{tab:m9k}
+\begin{tabularx}{\linewidth}{@{}l r l >{\raggedright\arraybackslash}X r@{}}
+\toprule
+Memoria & Bits \'utiles & Modo & Organizaci\'on probable & Bloques \\
+\midrule
+\texttt{bm\_mem} (cada sampler) & 17\,669 & simple & $8192\times1$, 3 bloques en profundidad & 3 \\
+\texttt{position\_mem} & 1\,920 & simple & $512\times18$ o $256\times18$ & 1 \\
+\texttt{ram64\_sdp} & 17\,728 & simple (SDP) & $512\times18$, 4 columnas & 4 \\
+\texttt{ram64\_tdp} & 35\,456 & doble puerto verdadero (ancho $\le18$) & $1024\times9$, 8 columnas, o $512\times18$, $4\times2$ & 8 \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\paragraph{Sobre la ``profundidad exacta''.} Declarar \texttt{DEPTH} igual a lo que realmente se usa (277, 554, 17669) y no a una potencia de 2 solo ahorra bloques cuando la profundidad cruza un l\'imite de bloque. Es el caso del bitmap: 17669 posiciones caben en 3 bloques de $8192\times1$, mientras que 32768 necesitar\'ian 4. En \texttt{ram64\_sdp} y \texttt{ram64\_tdp} el n\'umero de bloques es probablemente el mismo que con la potencia de 2 inmediata; la profundidad exacta sigue siendo \'util porque documenta el tama\~no real. El n\'umero definitivo debe leerse en el informe del \emph{fitter}.
+
+\subsection{Protocolos de acceso}\label{sec:protocolos}
+
+Como todas las lecturas son registradas, el acceso se reparte en fases. Las memorias no tienen FSM, pero los m\'odulos usan tres protocolos can\'onicos.
+
+\begin{algorithm}[H]
+\caption{Modelo de \texttt{position\_mem} y \texttt{ram64\_sdp} (1 escritura + 1 lectura, latencia 1)}\label{alg:sdp}
+\begin{algorithmic}[1]
+\Procedure{RAM-SDP}{flanco de subida de \texttt{clk}}
+  \If{$\texttt{we}=1$} \State $\mathit{mem}[\texttt{wr\_addr}]\gets\texttt{din}$ \EndIf
+  \State $\texttt{dout}\gets\mathit{mem}[\texttt{rd\_addr}]$ \Comment{valor anterior si las direcciones coinciden}
+\EndProcedure
+\end{algorithmic}
+\end{algorithm}
+
+\begin{algorithm}[H]
+\caption{Modelo de \texttt{ram64\_tdp} (doble puerto verdadero, lectura antes de escritura)}\label{alg:tdp}
+\begin{algorithmic}[1]
+\Procedure{RAM-TDP}{flanco de subida de \texttt{clk}, para cada puerto $p\in\{1,2\}$}
+  \State $\texttt{dout}_p\gets\mathit{ram}[\texttt{addr}_p]$ \Comment{primero lee}
+  \If{$\texttt{we}_p=1$} \State $\mathit{ram}[\texttt{addr}_p]\gets\texttt{din}_p$ \EndIf
+\EndProcedure
+\end{algorithmic}
+\end{algorithm}
+
+\begin{algorithm}[H]
+\caption{Consulta y marca (\emph{test-and-set}) del bitmap}\label{alg:tas}
+\begin{algorithmic}[1]
+\Require posici\'on $\mathit{pos}$
+\Ensure $\mathit{occ}$ = estado previo del bit; el bit queda a 1
+\State \textbf{ciclo} $t$: $\texttt{bm\_addr}\gets\mathit{pos}$ \Comment{se lanza la lectura}
+\State \textbf{ciclo} $t+1$: $\mathit{occ}\gets\texttt{bm\_dout}$
+\If{$\mathit{occ}=0$} \State $\texttt{bm\_we}\gets1$;\ $\texttt{bm\_din}\gets1$ \Comment{escribe al final del ciclo} \EndIf
+\end{algorithmic}
+\end{algorithm}
+
+\begin{algorithm}[H]
+\caption{Limpieza del bitmap con lectura de \texttt{position\_mem}}\label{alg:clean}
+\begin{algorithmic}[1]
+\Require $\omega$ posiciones finales en \texttt{position\_mem}
+\Ensure bitmap a cero
+\For{$j\gets\omega-1$ \textbf{downto} $0$} \Comment{1 posici\'on por ciclo}
+  \State \textbf{ciclo} $t_0+(\omega-1-j)$: $\texttt{rd\_addr}\gets j$ \Comment{\texttt{position\_mem} captura}
+  \State \textbf{ciclo siguiente}: $\texttt{bm\_addr}\gets\texttt{rd\_data}$;\ $\texttt{bm\_we}\gets\texttt{cl\_v}$;\ $\texttt{bm\_din}\gets0$
+\EndFor
+\State \textbf{ciclo extra} (\texttt{CLEAN\_END}): escribe la \'ultima posici\'on;\ $\texttt{cl\_v}\gets0$
+\end{algorithmic}
+\end{algorithm}
+
+\begin{table}[H]
+\centering
+\caption{Riesgos de datos (RAW) y por qu\'e no ocurren.}\label{tab:hazards}
+\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{3.4cm} >{\raggedright\arraybackslash}X >{\raggedright\arraybackslash}X@{}}
+\toprule
+Caso & Posible riesgo & Garant\'ia \\
+\midrule
+Bitmap en \texttt{samplefxwtrej} & marcar un bit y leerlo en el candidato siguiente & hay $\ge2$ ciclos (\texttt{S\_NEXT}, \texttt{S\_GET}) entre la escritura (fin de \texttt{S\_BMCHK}) y la siguiente lectura (\texttt{S\_BMRD}) \\
+Bitmap en \texttt{samplefxwtmod} & marcar $k$ y leer $k-1$ & la lectura de $k-1$ termina 2 ciclos despu\'es de la escritura de $k$ \\
+\texttt{position\_mem} en fase 2 & escribir $k$ mientras se lee $k-1$ & direcciones distintas en el mismo ciclo \\
+\texttt{position\_mem}, fin de fase 1 & leer 74 antes de que se escriba & la \'ultima escritura ocurre en el ciclo en que se sale de \texttt{P1}; la primera lectura es un ciclo despu\'es \\
+\texttt{ram64\_sdp} & leer y escribir una direcci\'on a la vez & fases distintas de la arquitectura (el consumidor empieza tras \texttt{sample\_done}) \\
+\texttt{ram64\_tdp} & acceso cruzado a una misma direcci\'on & \texttt{poly\_mul2} no lo realiza (por dise\~no del m\'odulo) \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+%---------------------------------------------------------------------
+\section{Latencias y rendimiento}\label{sec:latencias}
+%---------------------------------------------------------------------
+
+\begin{table}[H]
+\centering
+\caption{Resumen comparativo de los muestreadores (estimaciones sin frenado del XOF).}\label{tab:resumen}
+\begin{tabularx}{\linewidth}{@{}l >{\raggedright\arraybackslash}X >{\raggedright\arraybackslash}X >{\raggedright\arraybackslash}X@{}}
+\toprule
+ & \texttt{sample\_vect} & \texttt{samplefxwtrej} & \texttt{samplefxwtmod} \\
+\midrule
+Salida & vector denso en \texttt{ram64\_sdp} & $66\times15$ b en \texttt{position\_mem} & $75\times15$ b en \texttt{position\_mem} \\
+Palabras del XOF & 277 (fijo) & $\ge25$ (variable) & 38 (fijo) \\
+Latencia & $\approx279$ ciclos, fija & $\approx620$ ciclos o m\'as & $\approx380$ ciclos, fija \\
+N\'ucleo aritm\'etico & m\'ascara & mult.\ $24\times18$ y $10\times15$ & mult.\ $32\times15$ \\
+Memoria auxiliar & -- & bitmap $17669\times1$ & bitmap $17669\times1$ \\
+Pipeline & no & no (secuencial) & 3 etapas en la fase 1 \\
+Tiempo dependiente de datos & no & s\'i & no \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\paragraph{El XOF limita el tiempo real.} SHAKE256 entrega 17 palabras por permutaci\'on de Keccak (Sec.~\ref{sec:xof}). Si una permutaci\'on tarda $L_{\pi}$ ciclos, entregar $W$ palabras necesita al menos $W+(\lceil W/17\rceil-1)\,L_{\pi}$ ciclos en el XOF. Para $W=277$ son 16 permutaciones intermedias; para $W=38$, dos. Por tanto, el tiempo de \texttt{sample\_vect} y de la fase 1 de \texttt{samplefxwtmod} lo fija el sponge, y las latencias de la tabla son un l\'imite inferior; el valor real debe medirse en simulaci\'on con el sponge del dise\~no. El cuello de botella propio de los muestreadores es \texttt{samplefxwtrej} (8 ciclos por candidato).
+
+%---------------------------------------------------------------------
+\section{Integraci\'on en el m\'odulo superior}\label{sec:integracion}
+%---------------------------------------------------------------------
+
+\begin{table}[H]
+\centering
+\caption{Responsabilidades del m\'odulo superior.}\label{tab:top}
+\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{3.6cm} >{\raggedright\arraybackslash}X@{}}
+\toprule
+Tarea & Descripci\'on \\
+\midrule
+Secuenciaci\'on & lanzar un solo muestreador a la vez sobre el flujo del XOF y esperar \texttt{sample\_done} antes de lanzar el siguiente; el orden de llamadas debe ser el de la referencia (seg\'un los comentarios de los m\'odulos: $y\to x$ y $r_2\to e\to r_1$) \\
+Selecci\'on del XOF & encaminar \texttt{out\_data}/\texttt{out\_valid} al muestreador activo y \texttt{ready} del muestreador activo al \texttt{out\_ready} del sponge; los dem\'as muestreadores ven \texttt{valid=0} \\
+Multiplexado de memorias & si un muestreador y un consumidor comparten el puerto de lectura de \texttt{position\_mem}, un multiplexor selecciona \texttt{rd\_addr} (muestreador mientras no haya \texttt{sample\_done}, consumidor despu\'es) \\
+Reset del bitmap & el reset de un muestreador no limpia el bitmap (Sec.~\ref{sec:riesgos}) \\
+Reinicio del sponge & cada semilla nueva reinicia el XOF; los muestreadores no lo hacen \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+%---------------------------------------------------------------------
+\section{Verificaci\'on}\label{sec:verif}
+%---------------------------------------------------------------------
+
+\begin{table}[H]
+\centering
+\caption{Plan de pruebas propuesto.}\label{tab:plan}
+\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{2.9cm} >{\raggedright\arraybackslash}X >{\raggedright\arraybackslash}X@{}}
+\toprule
+M\'odulo & Prueba & Criterio de aceptaci\'on \\
+\midrule
+Todos & comparaci\'on con la referencia Python para varias semillas & salida id\'entica y mismo n\'umero de palabras transferidas del XOF (contador de \texttt{valid and ready}) \\
+Todos & XOF con \texttt{valid} intermitente (frenado aleatorio) & misma salida y mismo consumo que sin frenado \\
+Todos & dos llamadas consecutivas con semillas distintas & segunda salida correcta; bitmap a cero entre llamadas \\
+\texttt{sample\_vect} & verificar la palabra 276 & solo los 5 bits bajos pueden ser distintos de cero; ning\'un bit de \'indice $\ge n$ \\
+\texttt{samplefxwtrej} & candidatos forzados con $u\ge N_{rej}$ (por ejemplo \texttt{FFFFFF}) & se rechazan, sin escritura en \texttt{position\_mem} \\
+\texttt{samplefxwtrej} & candidatos repetidos forzados & se descartan; $\omega$ posiciones distintas \\
+\texttt{samplefxwtrej} & agotar el lote y exigir un segundo lote & se consumen $2\times25$ palabras y la salida coincide con Python \\
+\texttt{samplefxwtrej} & aceptar la \'ultima posici\'on con el \'ultimo candidato del lote (\texttt{bw} ya vale 25) & \texttt{S\_DRAIN} termina de inmediato; consumo correcto \\
+\texttt{samplefxwtmod} & palabras forzadas que produzcan colisiones & las posiciones colisionadas pasan a ser $i$; $\omega$ posiciones distintas \\
+\texttt{samplefxwtmod} & comprobar que el consumo es 38 palabras y que el tiempo es igual para todas las semillas & contador de palabras y de ciclos constantes (salvo frenado del XOF) \\
+Memorias & direcciones extremas (0 y \texttt{DEPTH-1}) y lectura tras escritura & dato correcto con latencia de 1 ciclo \\
+Memorias & lectura y escritura simult\'aneas en direcciones distintas & ambos accesos correctos \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\paragraph{Aserciones sugeridas.} Las siguientes comprobaciones de elaboraci\'on detectan configuraciones inconsistentes. No est\'an en el c\'odigo analizado; se incluyen como mejora.
+
+\begin{lstlisting}[language=VHDL,caption={Aserciones de coherencia de generics (sugeridas).}]
+-- sample_vect
+assert N_SZ = (N + 7) / 8                report "N_SZ debe ser ceil(N/8)"       severity failure;
+assert 2**ADDR_W >= (N_SZ + 7) / 8       report "ADDR_W insuficiente"           severity failure;
+-- samplefxwtrej / samplefxwtmod
+assert N < 2**15                         report "posiciones de 15 bits"         severity failure;
+assert WT <= 127                         report "position_mem de 7 bits"        severity failure;
+-- samplefxwtrej: N_32 = floor(2^32 / N). No se puede calcular con integer (2^32 desborda
+-- el entero de 32 bits con signo), por eso es generic; se valida con real:
+assert N_32 = integer(floor(2.0**32 / real(N))) report "N_32 incoherente" severity failure;
+\end{lstlisting}
+
+%---------------------------------------------------------------------
+\section{Limitaciones y riesgos}\label{sec:riesgos}
+%---------------------------------------------------------------------
+
+\begin{table}[H]
+\centering
+\caption{Riesgos identificados y mitigaciones sugeridas (no implementadas en el c\'odigo analizado).}\label{tab:riesgos}
+\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{3.1cm} >{\raggedright\arraybackslash}X >{\raggedright\arraybackslash}X@{}}
+\toprule
+Riesgo & Descripci\'on & Mitigaci\'on sugerida \\
+\midrule
+Bitmap sucio tras un reset & \texttt{rst} no pone a cero \texttt{bm\_mem}; si se activa a mitad de una llamada pueden quedar bits a 1, y la siguiente llamada rechazar\'ia posiciones v\'alidas como duplicadas & barrido de limpieza de $N$ ciclos tras un reset, o reiniciar la FPGA; documentar que el reset en caliente no es seguro \\
+Coherencia de generics & \texttt{N\_32}, \texttt{N\_SZ}, \texttt{ADDR\_W} y \texttt{DATA\_WIDTH} son independientes entre s\'i & aserciones de la Sec.~\ref{sec:verif} \\
+Advertencias de metavalores en simulaci\'on & antes del primer flanco, \texttt{dout} de \texttt{position\_mem} es \texttt{'U'} y \texttt{bm\_addr}$=$\texttt{rd\_data} se eval\'ua en el primer flanco (\texttt{to\_integer} devuelve 0 con advertencia) & inicializar la salida registrada de \texttt{position\_mem} a cero \\
+Direcciones fuera de rango en simulaci\'on & \texttt{raddr}/\texttt{waddr} $\ge$ \texttt{DEPTH} en \texttt{ram64\_sdp} o \texttt{ram64\_tdp} detiene la simulaci\'on con error de \'indice & el controlador debe respetar $\le276$ y $\le553$ \\
+Portabilidad de \texttt{ram64\_tdp} & la variable compartida no protegida es la plantilla de Quartus, pero puede rechazarse en VHDL-2008 o en otras herramientas & compilar en VHDL-1993 o migrar a un tipo protegido; en otras herramientas, usar su plantilla de TDP \\
+Atributos espec\'ificos del fabricante & \texttt{ramstyle} y \texttt{no\_rw\_check} son atributos de Intel/Quartus; otras herramientas los ignoran o usan otros nombres & adaptar los atributos a la herramienta (en Xilinx/Vivado, por ejemplo, \texttt{ram\_style}) \\
+Tiempo variable de \texttt{samplefxwtrej} & rechazos, duplicados y segundo lote cambian el n\'umero de ciclos & justificar en el an\'alisis de seguridad con la especificaci\'on y el modelo de amenazas \\
+Rendimiento de \texttt{samplefxwtrej} & 8 ciclos por candidato & segmentar \texttt{S\_TAKE}$\to$\texttt{S\_FIX} y adelantar la lectura del bitmap si fuera cuello de botella \\
+Otros niveles de seguridad & $n>32768$ requiere posiciones de 16 bits (\texttt{DATA\_WIDTH}), nuevas constantes \texttt{N\_32} y \texttt{N\_REJ} y direcciones de memoria de posici\'on seg\'un $\omega$ & rederivar anchos y constantes con la Tabla~\ref{tab:barrett} \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+%---------------------------------------------------------------------
+\section{Lista de verificaci\'on de configuraci\'on VHDL y s\'intesis}\label{sec:checklist}
+%---------------------------------------------------------------------
+
+\begin{table}[H]
+\centering
+\caption{Lista de verificaci\'on para la s\'intesis en Quartus.}\label{tab:checklist}
+\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{3.7cm} >{\raggedright\arraybackslash}X >{\raggedright\arraybackslash}X@{}}
+\toprule
+\'Item & Qu\'e comprobar & D\'onde verlo \\
+\midrule
+RAM inferida & los bitmaps, \texttt{position\_mem}, \texttt{ram64\_sdp} y \texttt{ram64\_tdp} aparecen como bloques de memoria y no como registros & informe de s\'intesis, resumen de RAM y megafunciones inferidas \\
+Organizaci\'on de bloques & n\'umeros de la Tabla~\ref{tab:m9k} & informe del \emph{fitter}, uso de memoria \\
+Ancho en simple y doble puerto & \texttt{ram64\_tdp} no excede el ancho m\'aximo del modo de doble puerto verdadero (se reparte en columnas) & informe de s\'intesis \\
+Multiplicadores & los productos $24\times18$, $10\times15$ y $32\times15$ usan bloques DSP o l\'ogica seg\'un lo previsto & informe del \emph{fitter}, uso de DSP \\
+Versi\'on de VHDL & VHDL-1993 si se mantiene la variable compartida de \texttt{ram64\_tdp} & configuraci\'on del proyecto \\
+Valor inicial de memorias & los \texttt{:= (others => ...)} se convierten en contenido inicial de las RAM & advertencias de s\'intesis \\
+Advertencias de lectura durante escritura & con \texttt{no\_rw\_check} no debe haber \emph{bypass} insertado & informe de s\'intesis \\
+Fmax & el camino cr\'itico pasa por un solo multiplicador por ciclo & informe de temporizaci\'on \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+%---------------------------------------------------------------------
+\begin{thebibliography}{9}
+%---------------------------------------------------------------------
+\bibitem{hqc} Equipo de HQC. \emph{Hamming Quasi-Cyclic (HQC)}. Especificaci\'on enviada al proceso de estandarizaci\'on poscu\'antica del NIST. (Completar con la versi\'on citada en la tesis.)
+\bibitem{fips202} NIST. \emph{FIPS 202: SHA-3 Standard: Permutation-Based Hash and Extendable-Output Functions}.
+\bibitem{barrett} P.~Barrett. \emph{Implementing the Rivest Shamir and Adleman public key encryption algorithm on a standard digital signal processor}. CRYPTO 1986.
+\bibitem{quartus} Intel. \emph{Quartus Prime Handbook}: recomendaciones de dise\~no para inferencia de RAM y DSP. (Completar con la versi\'on utilizada.)
+\end{thebibliography}

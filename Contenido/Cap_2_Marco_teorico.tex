@@ -1,24 +1,152 @@
 \chapter{MARCO TEÓRICO}
 
-\section{Criptografía postcuántica (PQC) y KEM}
+\section{CRIPTOGRAFÍA POSTCUÁNTICA (PQC) y KEM}
+La criptografía postcuántica (PQC, por sus siglas en inglés) comprende el conjunto de primitivas y protocolos criptográficos ejecutables sobre hardware clásico convencional cuya seguridad se fundamenta en problemas matemáticos que resisten ataques tanto de algoritmos clásicos como cuánticos. A partir de 2016, el Instituto Nacional de Estándares y Tecnología de los Estados Unidos (NIST) lideró un proceso internacional de evaluación y estandarización que clasificó las propuestas en distintas familias matemáticas, resumidas en la Tabla \ref{tab:familias_pqc}.
 
-\section{Criptografía basada en códigos}
+\begin{table}[H]
+\centering
+\footnotesize
+\caption{Principales familias de la criptografía postcuántica y esquemas representativos.}
+\label{tab:familias_pqc}
+\begin{tabularx}{\textwidth}{X X X}
+\toprule
+Familia matemática & Problema subyacente & Esquemas destacados \\
+\midrule
+Basada en retículos & Aprendizaje con errores en módulos (MLWE) y vectores cortos (SVP) & \begin{tabitemize}
+    \item ML-KEM (Kyber) - FIPS 203 \cite{NIST_FIPS203}
+    \item ML-DSA (Dilithium) - FIPS 204 \cite{NIST_FIPS204}
+\end{tabitemize} \\
+Basada en códigos & Decodificación por síndrome (SDP) en códigos lineales & \begin{tabitemize}
+    \item HQC \cite{HQC} \item Classic McEliece \cite{ClassicMcEliece}
+    \item BIKE \cite{BIKE_Spec}
+\end{tabitemize} \\
+Basada en funciones hash & Resistencia a colisiones y preimagen de funciones resumen & \begin{tabitemize}
+    \item SLH-DSA (SPHINCS+) - FIPS 205 \cite{NIST_FIPS205}
+    \item XMSS - RFC 8391/SP 800-208 \cite{RFC8391_XMSS}
+\end{tabitemize} \\
+Multivariada & Resolución de sistemas de ecuaciones polinómicas multivariadas & \begin{tabitemize}
+    \item UOV \cite{UOV_1999}
+    \item MAYO \cite{MAYO_2022}
+\end{tabitemize} \\
+\bottomrule
+\end{tabularx}
+\begin{flushleft}
+\footnotesize Elaboración propia a partir de los estándares PQC del NIST.
+\end{flushleft}
+\end{table}
 
-\section{El esquema HQC}
+\subsection{Mecanismos de encapsulación de claves (KEM)}
+En la arquitectura PQC moderna, el establecimiento de claves compartidas sobre canales inseguros se formaliza \textit{mediante un mecanismo de encapsulación de claves} (KEM), el cual sustituye al intercambio tradicional tipo Diffie-Hellman y se define como una tupla de tres algoritmos probabilísticos de tiempo polinómico $\text{KEM} = (\mathsf{KeyGen}, \mathsf{Encaps}, \mathsf{Decaps})$:
+
+\begin{itemize}
+    \item $\mathsf{KeyGen}(1^\lambda) \rightarrow (pk, sk)$: dado el parámetro de seguridad $\lambda$, genera un par compuesto por una clave pública $pk$ y una clave privada o secreta $sk$.
+    \item $\mathsf{Encaps}(pk) \rightarrow (ct, K)$: toma la clave pública $pk$ del receptor y produce de manera aleatoria una clave simétrica compartida $K$ junto con su texto cifrado o cápsula $ct$.
+    \item $\mathsf{Decaps}(sk, ct) \rightarrow K$: utiliza la clave privada $sk$ para desencapsular $ct$ y recuperar exactamente la misma clave compartida $K$.
+\end{itemize}
+
+\subsection{Niveles de seguridad e indistinguibilidad}
+Para garantizar confidencialidad en entornos reales frente a atacantes activos que puedan consultar un oráculo de desencapsulación, los esquemas KEM deben alcanzar la seguridad \textit{IND-CCA2} (indistinguibilidad bajo ataques de texto cifrado elegido adaptativos). Dado que las construcciones subyacentes de cifrado de clave pública (PKE) suelen ofrecer únicamente seguridad \textit{IND-CPA} frente a adversarios pasivos, se aplica la \textit{transformada de Fujisaki-Okamoto} (FO). Esta transformada convierte el esquema PKE en un KEM IND-CCA2 mediante re-cifrado determinista y rechazo implícito durante $\mathsf{Decaps}$, verificando que la cápsula recibida corresponda fielmente al mensaje desencapsulado antes de derivar la clave final $K$.
+
+\section{CRIPTOGRAFÍA BASADA EN CÓDIGOS}
+La criptografía basada en códigos correctores de errores constituye una de las ramas más maduras y estudiadas de la PQC, iniciada en 1978 por Robert McEliece mediante códigos binarios de Goppa y complementada en 1986 por Harald Niederreiter a través de su formulación dual basada en síndromes \cite{MacWilliams1977}. Su atractivo radica en que depende exclusivamente de operaciones algebraicas sobre cuerpos finitos y ha resistido más de cuatro décadas de criptoanálisis sin que existan ataques cuánticos subexponenciales conocidos contra sus problemas centrales.
+
+\subsection{Problema de decodificación por síndrome (SDP)}
+Sea $\mathcal{C}$ un código lineal binario $[n, k]$ descrito por su matriz de control de paridad $\mathbf{H} \in \mathbb{F}_2^{(n-k) \times n}$. El \textit{problema de decodificación por síndrome} (SDP) establece que, dada la matriz $\mathbf{H}$, un vector síndrome $\mathbf{s} \in \mathbb{F}_2^{n-k}$ y un entero positivo $w$, resulta computacionalmente intratable encontrar un vector de error $\mathbf{e} \in \mathbb{F}_2^n$ de peso de Hamming $\text{wt}(\mathbf{e}) \le w$ tal que:
+
+\begin{equation}
+\mathbf{H}\mathbf{e}^\top = \mathbf{s}^\top
+\end{equation}
+
+Berlekamp, McEliece y van Tilborg demostraron que la versión de decisión del SDP es un problema \textit{NP-completo} en el caso general. En el contexto criptográfico, el vector de error $\mathbf{e}$ actúa como el secreto o ruido introducido intencionalmente, cuya recuperación sin conocer la estructura interna del código exige un esfuerzo exponencial mediante algoritmos de decodificación de conjuntos de información (ISD, \textit{Information Set Decoding}).
+
+\subsection{Códigos cuasi-cíclicos y reducción de tamaño de claves}
+Las construcciones clásicas tipo McEliece emplean matrices sin estructura aparente para ocultar un código de Goppa, lo que obliga a almacenar claves públicas de cientos de kilobytes o superiores a $1\text{ MB}$, dificultando su integración en dispositivos con memoria restringida o protocolos con límites de transmisión. Para superar esta limitación, los esquemas modernos introducen \textit{códigos cuasi-cíclicos} (QC).
+
+Matemáticamente, las matrices circulantes binarias de dimensión $n \times n$ son isomorfas al anillo cociente de polinomios $\mathcal{R} = \mathbb{F}_2[X]/(X^n - 1)$, donde cada fila de la matriz corresponde a un desplazamiento cíclico de un único polinomio generador de grado menor que $n$. Al representar las matrices mediante vectores de polinomios en $\mathcal{R}$, el tamaño de las claves públicas y textos cifrados se reduce drásticamente a unos pocos kilobytes, vinculando la seguridad al \textit{problema de decodificación por síndrome cuasi-cíclico} (QCSD). En la Tabla 2 se contrastan ambos enfoques dentro de la familia basada en códigos.
+
+\begin{table}[H]
+\centering
+\footnotesize
+\caption{Comparación entre esquemas clásicos y cuasi-cíclicos en criptografía basada en códigos}
+\label{tab:comparacion_codigos}
+\begin{tabularx}{\textwidth}{X X X}
+\toprule
+Criterio & Enfoque clásico (Classic McEliece) & Enfoque cuasi-cíclico (HQC) \\
+\midrule
+Estructura del código & Código binario de Goppa oculto en matriz densa & Código público concatenado (RS + RM) sobre $\mathcal{R}$ \\
+Problema difícil & SDP sobre matrices binarias generales & QCSD decisional en el anillo $\mathbb{F}_2[X]/(X^n - 1)$ \\
+Tamaño de clave pública & Muy elevado ($> 250\text{ KB}$ en nivel 1) & Compacto ($2\,249\text{ bytes}$ en HQC-128) \\
+Tasa de fallo de decodificación & Nula ($\text{DFR} = 0$) & Acotada criptográficamente ($\text{DFR} < 2^{-128}$) \\
+\bottomrule
+\end{tabularx}
+\begin{flushleft}
+\footnotesize Adaptado de la especificación técnica de HQC \cite{HQC}.
+\end{flushleft}
+\end{table}
+
+\section{EL ESQUEMA HQC}
+\textit{Hamming Quasi-Cyclic} (HQC) es un mecanismo de encapsulamiento de claves basado en códigos cuasi-cíclicos sobre la métrica de Hamming, seleccionado por el NIST en el marco del proceso de estandarización PQC como alternativa principal de diversidad matemática frente a los esquemas basados en retículos \cite{NIST2025SelectHQC}. A diferencia de otras propuestas basadas en códigos, HQC desacopla por completo la ocultación del código de la seguridad del sistema: el código corrector de errores $\mathcal{C}$ es completamente público y fijo para todos los usuarios, mientras que la confidencialidad reside exclusivamente en el ruido cuasi-cíclico generado a partir de vectores dispersos de bajo peso de Hamming.
+
+\subsection{Fundamento algebraico y separación de responsabilidades}
+El esquema opera sobre el anillo cociente $\mathcal{R} = \mathbb{F}_2[X]/(X^n - 1)$, eligiendo un entero primo $n$ tal que el polinomio $X^n - 1$ admita únicamente dos factores irreducibles en $\mathbb{F}_2[X]$: $X - 1$ y $1 + X + \dots + X^{n-1}$, lo cual previene ataques algebraicos basados en subcuerpos. En HQC intervienen dos componentes diferenciados:
+
+\begin{enumerate}
+    \item Un código lineal público $\mathcal{C}$ de dimensión $k$ y longitud $n_1 n_2 \le n$, conformado por la concatenación de un código externo Reed-Solomon acortado y un código interno Reed-Muller duplicado (cuyas arquitecturas y algoritmos de codificación y decodificación serán desarrollados en las secciones posteriores).
+    \item Un par secreto de polinomios $(\mathbf{x}, \mathbf{y}) \in \mathcal{R}^2$ con peso de Hamming exacto $\omega$, asociado a un polinomio público uniforme $\mathbf{h} \in \mathcal{R}$ mediante la relación de síndrome $\mathbf{s} = \mathbf{x} + \mathbf{h} \cdot \mathbf{y}$.
+\end{enumerate}
+
+Esta separación permite analizar con precisión la probabilidad de error del decodificador y garantizar matemáticamente una tasa de fallo de decodificación (\textit{Decryption Failure Rate}, DFR) inferior a $2^{-128}$ para el nivel 1 de seguridad, eliminando vulnerabilidades asociadas a ataques de reacción por fallos de desencapsulación.
+
+\subsection{Operación del esquema HQC-KEM}
+La construcción parte de un cifrado de clave pública $\text{HQC.PKE} = (\mathsf{KeyGen}, \mathsf{Encrypt}, \mathsf{Decrypt})$ que se transforma en un esquema $\text{HQC.KEM}$ con seguridad IND-CCA2 mediante la variante de Fujisaki-Okamoto con sal aleatoria (\textit{salt}). A nivel arquitectónico, las tres etapas integran los módulos criptográficos y aritméticos descritos anteriormente de la siguiente manera:
+
+\begin{itemize}
+    \item \textbf{Generación de claves ($\mathsf{KeyGen}$):} A partir de semillas aleatorias expandidas mediante SHAKE256, los muestreadores generan el polinomio público $\mathbf{h} \in \mathcal{R}$ y los vectores secretos dispersos $\mathbf{x}, \mathbf{y} \in \mathcal{R}$ de peso $\omega$. Se calcula $\mathbf{s} = \mathbf{x} + \mathbf{h} \cdot \mathbf{y}$ en $\mathcal{R}$, estableciendo como clave pública $pk = (\mathbf{h}, \mathbf{s})$ (almacenando $\mathbf{h}$ de forma compacta mediante su semilla) y como clave privada $sk = (\mathbf{x}, \mathbf{y}, pk)$.
+    \item \textbf{Encapsulamiento ($\mathsf{Encaps}$):} Se genera un mensaje aleatorio $\mathbf{m} \in \mathbb{F}_2^k$ y una sal pública. Mediante funciones SHA-3 / SHAKE256 se deriva una semilla determinista que alimenta los muestreadores para producir los polinomios efímeros de bajo peso $\mathbf{r}_1, \mathbf{r}_2, \mathbf{e} \in \mathcal{R}$ (con pesos $\omega_r$, $\omega_r$ y $\omega_e$, respectivamente). El mensaje $\mathbf{m}$ se protege mediante el codificador concatenado $\mathcal{C}(\mathbf{m})$ y se calcula el par de vectores cifrados:
+    \begin{align}
+    \mathbf{u} &= \mathbf{r}_1 + \mathbf{h} \cdot \mathbf{r}_2 \in \mathcal{R} \\
+    \mathbf{v} &= \mathcal{C}(\mathbf{m}) + \text{Trunc}(\mathbf{s} \cdot \mathbf{r}_2 + \mathbf{e}, \, n_1 n_2) \in \mathbb{F}_2^{n_1 n_2}
+    \end{align}
+    Finalmente, la clave compartida $K$ se deriva aplicando una función resumen sobre $\mathbf{m}$ y la cápsula $ct = (\mathbf{u}, \mathbf{v}, \text{salt})$.
+    \item \textbf{Desencapsulamiento ($\mathsf{Decaps}$):} El receptor emplea su clave privada $\mathbf{y}$ para cancelar la componente pública $\mathbf{h} \cdot \mathbf{r}_2$, calculando el vector ruidoso $\mathbf{v}' = \mathbf{v} - \text{Trunc}(\mathbf{u} \cdot \mathbf{y}, \, n_1 n_2) = \mathcal{C}(\mathbf{m}) + \text{Trunc}(\mathbf{x} \cdot \mathbf{r}_2 - \mathbf{y} \cdot \mathbf{r}_1 + \mathbf{e}, \, n_1 n_2)$. Dado que $\mathbf{x}, \mathbf{y}, \mathbf{r}_1, \mathbf{r}_2$ y $\mathbf{e}$ poseen pesos de Hamming reducidos, el término de error acumulado permanece dentro de la capacidad de corrección del decodificador concatenado (Reed-Muller seguido de Reed-Solomon), recuperando el mensaje candidato $\mathbf{m}'$. Posteriormente, se ejecuta el re-cifrado determinista de la transformada FO para verificar la integridad de $(\mathbf{u}, \mathbf{v})$ y derivar $K$ (o una clave pseudoaleatoria de rechazo implícito en caso de discrepancia).
+\end{itemize}
+
+\subsection{Conjunto de parámetros para HQC-128}
+El presente proyecto de grado implementa la instancia \textbf{HQC-128}, diseñada para satisfacer la Categoría 1 de seguridad del NIST (equivalente en resistencia computacional a la búsqueda exhaustiva de claves en AES-128). La Tabla \ref{tab:parametros_hqc128} sintetiza los parámetros estructurales y criptográficos de esta instancia.
+
+\begin{table}[H]
+\centering
+\caption{Parámetros estructurales y criptográficos de la instancia HQC-128}
+\label{tab:parametros_hqc128}
+\begin{tabularx}{\textwidth}{l c X}
+\toprule
+\textbf{Parámetro} & \textbf{Valor} & \textbf{Descripción} \\
+\midrule
+Nivel de seguridad & Categoría 1 & Seguridad cuántica equivalente a AES-128 \\
+$n$ & $17\,669$ & Grado del anillo cociente $\mathcal{R} = \mathbb{F}_2[X]/(X^n - 1)$ \\
+$k$ & $128\text{ bits}$ ($16\text{ B}$) & Longitud del mensaje secreto $\mathbf{m}$ \\
+$n_1$ & $46$ & Longitud del código externo Reed-Solomon acortado \\
+$n_2$ & $384$ & Longitud del código interno Reed-Muller duplicado \\
+$n_1 n_2$ & $17\,664\text{ bits}$ & Longitud total de la palabra código concatenada \\
+$\omega$ & $66$ & Peso de Hamming de los vectores secretos $\mathbf{x}, \mathbf{y}$ \\
+$\omega_r = \omega_e$ & $75$ & Peso de Hamming de los vectores efímeros $\mathbf{r}_1, \mathbf{r}_2, \mathbf{e}$ \\
+$\text{DFR}$ & $< 2^{-128}$ & Cota superior de la tasa de fallo de decodificación \\
+Tamaño de $pk$ & $2\,249\text{ bytes}$ & Semilla de $\mathbf{h}$ ($40\text{ B}$) y vector síndrome $\mathbf{s}$ ($2\,209\text{ B}$) \\
+Tamaño de $ct$ & $4\,433\text{ bytes}$ & Vectores $\mathbf{u}$ ($2\,209\text{ B}$), $\mathbf{v}$ ($2\,208\text{ B}$) y sal ($16\text{ B}$) \\
+\bottomrule
+\end{tabularx}
+\vspace{0.3em}
+\begin{flushleft}
+\footnotesize Elaboración propia a partir de la especificación oficial de HQC \cite{HQC}.
+\end{flushleft}
+\end{table}
 
 \section{PRIMITIVAS SIMÉTRICAS (SHA-3, SHAKE, FUNCIÓN ESPONJA)}
 FIPS 202 es el estándar criptográfico del NIST que define la familia SHA-3 sobre datos binarios: cuatro funciones hash (SHA3-224, SHA3-256, SHA3-384 y SHA3-512) y dos funciones de salida extensible, SHAKE128 y SHAKE256 \cite{NIST_FIPS_202}.
-Las seis funciones comparten la misma estructura, la construcción esponja, dado que se pueden ver como modos de operación de una única permutación, \textsc{Keccak}-p[1600,24] \cite{Keccak}.
-
-El diseño tiene dos niveles:
-\begin{enumerate}
-  \item \textbf{La permutación} \textsc{Keccak}-p[$b$, $n_r$], construida a partir de cinco
-        funciones de paso $\theta,\rho,\pi,\chi,\iota$ que se iteran $n_r$ veces.
-  \item \textbf{La construcción esponja}, que convierte la permutación en una función con entrada y salida de longitud arbitraria mediante \emph{absorción} (entrada) y \emph{exprimido} (salida).
-\end{enumerate}
 
 \begin{table}[H]
-\centering\footnotesize
+\centering
+\normalsize
 \begin{tabular}{lcccccl}
 \toprule
 Función & $c$ (bits) & $r$ (bits) & $r$ (bytes) & $r/64$ & Sufijo $M\|\cdot$ & Salida \\
@@ -35,13 +163,29 @@ SHAKE256 & 512  & 1088 & 136 & 17 & \texttt{1111} & $d$ bits arbitrario \\
 
 En todos los casos de la Tabla~\ref{tab:modos_sha3} el rate es múltiplo de 64 bits, es decir, un número entero de lanes. Esa propiedad es la que permite que la implementación hardware trabaje por lanes de 64 bits.
 
-\subsection{La permutación \textsc{Keccak}-f[b,$\boldsymbol{n_r}$]}
-El estado Keccak se organiza como una matriz de $5 \times 5$ palabras de 64 bits, conviene describirlo como un arreglo tridimensional $A[5][5][64]$ para $b = 1600$. La permutación aplica $n_r = 24$ rondas, \textsc{Keccak}-$p[b,n_r]$, dado un estado $A$ y un indice de ronda $i_r$, la función $Rnd$ resulta de aplicar las cinco funciones:
+Las seis funciones comparten la misma estructura, la construcción esponja, dado que se pueden ver como modos de operación de una única permutación, \textsc{Keccak}-p[1600,24] \cite{Keccak}.
+
+El diseño tiene dos niveles:
+\begin{enumerate}
+  \item \textbf{La permutación \textsc{Keccak}-p[$b$, $n_r$]}, construida a partir de cinco
+        funciones de paso $\theta,\rho,\pi,\chi,\iota$ que se iteran $n_r$ veces.
+  \item \textbf{La construcción esponja}, que convierte la permutación en una función con entrada y salida de longitud arbitraria mediante \emph{absorción} (entrada) y \emph{exprimido} (salida).
+\end{enumerate}
+
+\subsection{Permutación \textsc{Keccak}-f[b,$\boldsymbol{n_r}$]}
+La permutación interna $\text{Keccak-}f[1600]$, utilizada en las funciones resumen SHA-3 y en la función extensible de salida SHAKE256, opera sobre una matriz de estado de $5 \times 5$ palabras de 64 bits, conviene describirlo como un arreglo tridimensional $A[5][5][64]$ para $b = 1600$ bits. La permutación aplica $n_r = 24$ rondas, \textsc{Keccak}-$p[b,n_r]$, dado un estado $A$ y un indice de ronda $i_r$, la función $Rnd$ resulta de aplicar las cinco funciones:
 \begin{equation}
   \mathrm{Rnd}(A,i_r) \;=\; \iota\big(\chi(\pi(\rho(\theta(A)))),\,i_r\big).
   \label{eq:cinco_funciones}
 \end{equation}
-Las funciones ordenadas son: $\theta$ (difusión por columnas), $\rho$ (rotaciones), $\pi$ (reordenamiento de posiciones), $\chi$ (única operación no lineal) e $\iota$ (constante de ronda). Cabe mencionar que dicha permutación solo usa XOR, AND, NOT y rotaciones, lo que la hace muy eficiente para hardware y fácil de proteger frente a ataques por canal lateral.
+
+\begin{itemize}
+    \item Paso $\theta$ (\textit{Theta} -- difusión lineal entre columnas): Calcula la paridad de cada columna de $5\text{ bits}$ a lo largo del eje $y$ mediante $C[x, z] = \bigoplus_{y=0}^{4} A[x, y, z]$ y combina las paridades adyacentes en $D[x, z] = C[x-1, z] \oplus C[x+1, z-1]$. Posteriormente actualiza cada bit del estado como $A'[x, y, z] = A[x, y, z] \oplus D[x, z]$, garantizando una rápida difusión lineal entre columnas vecinas.
+    \item Paso $\rho$ (\textit{Rho} -- dispersión rotacional \textit{intra-lane}): Aplica una rotación cíclica de bits a lo largo del eje $z$ dentro de cada palabra de $64\text{ bits}$ según un desplazamiento fijo $r(x, y)$ determinado por su posición en el plano, definido como $A'[x, y, z] = A[x, y, (z - r(x, y)) \text{ mod } 64]$, con $r(0,0) = 0$. Su propósito es dispersar los bits dentro de cada \textit{lane} para evitar alineaciones entre rondas.
+    \item Paso $\pi$ (\textit{Pi} -- permutación espacial \textit{inter-lane}): Reordena las posiciones de las $25$ palabras dentro de la matriz bidimensional mediante la transformación lineal $A'[x, y, z] = A[(x + 3y) \text{ mod } 5, x, z]$, redistribuyendo los bits a través de distintas filas y columnas sin modificar el contenido interno de cada palabra.
+    \item Paso $\chi$ (\textit{Chi} -- sustitución no lineal): Constituye la única transformación no lineal de Keccak y opera de manera independiente sobre cada fila de $5\text{ bits}$ a lo largo del eje $x$ mediante la expresión $A'[x, y, z] = A[x, y, z] \oplus (\neg A[x+1, y, z] \land A[x+2, y, z])$.
+    \item Paso $\iota$ (\textit{Iota} -- ruptura de simetría): Realiza una operación XOR bit a bit entre una constante dependiente del índice de ronda $i_r$ y únicamente la palabra situada en el origen $(x, y) = (0, 0)$, es decir, $A'[0, 0, z] = A[0, 0, z] \oplus RC[i_r][z]$. De este modo se elimina la simetría traslacional en el plano $5 \times 5$ y se asegura que cada ronda aplique una transformación distinta.
+\end{itemize}
 
 \begin{figure}[H]
   \centering
@@ -49,6 +193,8 @@ Las funciones ordenadas son: $\theta$ (difusión por columnas), $\rho$ (rotacion
   \caption{Flujo de las cinco funciones de Keccak durante una ronda.}
   \label{fig:keccak_functions}
 \end{figure}
+
+Todas las funciones de la permutación solo usa XOR, AND, NOT y rotaciones, lo que la hace muy eficiente para hardware y fácil de proteger frente a ataques por canal lateral.
 
 \subsection{Función esponja}
 La familia SHA-3 se fundamenta en la construcción $\text{SPONGE}[f, \text{pad}, r]$, un modelo iterativo que transforma entradas de longitud arbitraria en salidas de longitud $d$ bits mediante una permutación de ancho fijo $b$. En FIPS~202, el estado interno de $b = 1600\text{ bits}$ se particiona en dos regiones ($b = r + c$):
@@ -79,13 +225,13 @@ La construcción esponja se ilustra en la Figura \ref{fig:sponge} a continuació
 En HQC, toda la capa de criptografía simétrica auxiliar se unifica exclusivamente sobre el estándar NIST FIPS 202 (\texttt{SHA3-256}, \texttt{SHA3-512} y \texttt{SHAKE256}) \cite{NIST_FIPS_202,HQC}. Esta decisión de diseño permite reutilizar un único núcleo de permutación $\text{KECCAK-}p[1600, 24]$ en todas las etapas del criptosistema, reduciendo la inferencia de memoria y el consumo de área en hardware. Dentro del protocolo, estas primitivas cumplen tres funciones esenciales:
 
 \begin{itemize}
-    \item \textbf{Muestreo determinista y expansión (\texttt{SHAKE256}):} Opera como función de salida extensible (XOF) para expandir semillas cortas hacia flujos pseudoaleatorios que construyen el vector público $h$ y muestrean de forma determinista los vectores dispersos de peso de Hamming fijo ($x, y, r_1, r_2, e$).
-    \item \textbf{Derivación de subsemillas y aleatoriedad (\texttt{SHA3-512}):} Divide la semilla privada maestra durante la generación de claves (función $\mathcal{I}$) y deriva la aleatoriedad determinista $\theta$ requerida en el cifrado y re-cifrado (función $\mathcal{G}$).
-    \item \textbf{Integridad y seguridad IND-CCA2 (\texttt{SHA3-256}):} Vincula la clave pública mediante su resumen criptográfico (función $\mathcal{H}$) y deriva tanto la clave compartida $K$ como la clave de rechazo implícito ante textos cifrados inválidos (función $\mathcal{J}$), sustentando la transformada de Fujisaki-Okamoto ($\text{FO}^{\not\perp}$).
+    \item \textbf{Muestreo determinista y expansión (SHAKE256):} Opera como función de salida extensible (XOF) para expandir semillas cortas hacia flujos pseudoaleatorios que construyen el vector público $h$ y muestrean de forma determinista los vectores dispersos de peso de Hamming fijo ($x, y, r_1, r_2, e$).
+    \item \textbf{Derivación de subsemillas y aleatoriedad (SHA3-512):} Divide la semilla privada maestra durante la generación de claves (función $\mathcal{I}$) y deriva la aleatoriedad determinista $\theta$ requerida en el cifrado y re-cifrado (función $\mathcal{G}$).
+    \item \textbf{Integridad y seguridad IND-CCA2 (SHA3-256):} Vincula la clave pública mediante su resumen criptográfico (función $\mathcal{H}$) y deriva tanto la clave compartida $K$ como la clave de rechazo implícito ante textos cifrados inválidos (función $\mathcal{J}$), sustentando la transformada de Fujisaki-Okamoto ($\text{FO}^{\not\perp}$).
 \end{itemize}
 
 \subsection{Separación de dominios en HQC}
-Para garantizar que las distintas llamadas a las primitivas simétricas de HQC actúen como oráculos aleatorios independientes sin riesgo de colisiones cruzadas, la especificación anexa un \textbf{byte separador de dominio} al final de cada entrada antes de aplicar el sufijo y relleno de FIPS 202 \cite{HQC}, completándose la capa simétrica con las funciones hash resumidas en la Tabla \ref{tab:hqc_domains}.
+Para garantizar que las distintas llamadas a las primitivas simétricas de HQC actúen como oráculos aleatorios independientes sin riesgo de colisiones cruzadas, la especificación anexa un byte separador de dominio al final de cada entrada antes de aplicar el sufijo y relleno de FIPS 202 \cite{HQC}, completándose la capa simétrica con las funciones hash resumidas en la Tabla \ref{tab:hqc_domains}.
 
 \begin{table}[H]
 \centering
@@ -95,45 +241,17 @@ Para garantizar que las distintas llamadas a las primitivas simétricas de HQC a
 \begin{tabular}{lccl}
 \toprule
 Función & Primitiva & Byte & Propósito en HQC \\ \midrule
-$\text{PRNG}$ & \texttt{SHAKE256} & \texttt{0x00} & Generación de semillas aleatorias internas \\
-$\text{SeedExpander}$ (XOF) & \texttt{SHAKE256} & \texttt{0x01} & Muestreo determinista de vectores ($h, x, y, r_1, r_2, e$) \\
-$\mathcal{I}$ & \texttt{SHA3-512} & \texttt{0x02} & Expansión de la semilla privada en \texttt{KeyGen} \\
-$\mathcal{G}$ & \texttt{SHA3-512} & \texttt{0x03} & Derivación de aleatoriedad $\theta$ en \texttt{Encaps}/\texttt{Decaps} \\
-$\mathcal{H}$ & \texttt{SHA3-256} & \texttt{0x04} & Resumen (\emph{hash}) de la clave pública ($\text{pk}$) \\
-$\mathcal{J}$ & \texttt{SHA3-256} & \texttt{0x05} & Derivación de la clave compartida $K$ y rechazo implícito \\ \bottomrule
+$\text{PRNG}$ & SHAKE256 & \texttt{0x00} & Generación de semillas aleatorias internas \\
+$\text{SeedExpander}$ (XOF) & SHAKE256 & \texttt{0x01} & Muestreo determinista de vectores ($h, x, y, r_1, r_2, e$) \\
+$\mathcal{I}$ & SHA3-512 & \texttt{0x02} & Expansión de la semilla privada en KeyGen \\
+$\mathcal{G}$ & SHA3-512 & \texttt{0x03} & Derivación de aleatoriedad $\theta$ en Encaps/Decaps \\
+$\mathcal{H}$ & SHA3-256 & \texttt{0x04} & Resumen (\emph{hash}) de la clave pública ($\text{pk}$) \\
+$\mathcal{J}$ & SHA3-256 & \texttt{0x05} & Derivación de la clave compartida $K$ y rechazo implícito \\ \bottomrule
 \end{tabular}
 \end{table}
 
-\section{ARITMÉTICA EN EL ANILLO (MULTIPLICACIÓN POLINOMIAL)}
-
-La operación aritmética central de HQC consiste en el producto de dos elementos $u(X), v(X) \in \mathcal{R} = \mathbb{F}_2[X]/(X^n - 1)$ \cite{HQC}. Debido a la estructura del polinomio módulo $X^n - 1$, se cumple la congruencia fundamental $X^n \equiv 1$, lo que implica que cualquier exponente $k \ge n$ se reduce directamente mediante aritmética modular sobre los índices ($X^k \equiv X^{k \text{ mod }n}$). En consecuencia, la multiplicación polinomial en $\mathcal{R}$ equivale a la convolución cíclica de dos vectores binarios de longitud $n$ donde cada coeficiente del producto pertenece a $\{0,1,...,n-1\}$.
-
-Este producto funciona igual que la multiplicación tradicional de polinomios, pero aplicando dos reglas simples:
-
-\begin{enumerate}
-    \item \textbf{Aritmética binaria sin acarreo:} Los coeficientes solo pueden valer $0$ o $1$. Las multiplicaciones entre coeficientes se resuelven con compuertas AND ($\cdot$) y las sumas con compuertas XOR ($\oplus$).
-    \item \textbf{Desbordamiento circular:} Como se trabaja módulo $X^n - 1$, se cumple que $X^n \equiv 1$. En la práctica, esto significa que cuando un exponente alcanza o supera el valor $n$, da la vuelta y vuelve a empezar desde cero ($X^k \equiv X^{k \bmod n}$).
-\end{enumerate}
-
-
-\subsection{Multiplicación de vector denso por disperso}
-En HQC nunca se multiplican dos vectores llenos de unos; siempre se multiplica un polinomio denso $u$ (como $h$ o $s$) por un polinomio disperso $v$ que tiene un peso de Hamming fijo, es decir una cantidad conocida de unos (como $x, y, r_1$ o $r_2$). 
-
-Aprovechando que el soporte $\text{Supp}(v)$ indica exactamente en qué posiciones están los unos de $v$, no es necesario operar con los ceros. Basta con tomar el vector denso $u$, rotarlo tantas posiciones como indique cada índice de $\text{Supp}(v)$ y sumar los resultados con XOR:
-\begin{figure}[H]
-    \centering
-    \includegraphics[width=0.6\textwidth]{Figuras/sparse_dense.jpeg}
-    \caption[Multiplicación polinomial denso por disperso en $\mathcal{R}$]{Esquema de multiplicación polinomial denso por disperso en el anillo $\mathcal{R}$ mediante rotaciones cíclicas indexadas por $\text{Supp}(v)$ y acumulación XOR.}
-    \label{fig:mult_denso_disperso}
-\end{figure}
-Gracias a esta propiedad, el cálculo pasa de requerir $n^2$ operaciones bit a bit a necesitar únicamente $\omega$ rotaciones circulares y sumas XOR, lo que agiliza enormemente el procesamiento del algoritmo.
-
-\section{Códigos correctores de errores (RM, RS y concatenación)}
-
 \section{MUESTREO DE VECTORES DENSOS Y UNIFORMES CON PESO FIJO}
-La construcción de las claves y el cifrado en HQC requiere generar elementos en el anillo $\mathcal{R} = \mathbb{F}_2[X]/(X^n - 1)$ a partir de un flujo pseudoaleatorio provisto por la función extensible \texttt{SHAKE256}.
-
-Todo elemento sera un polinomio $v = \sum_{i=0}^{n-1} v_i X^i $ con $v_i \in \{0,1\}$. Este vector puede interpretarse de dos maneras, como un polinomio binario de grado menor que $n$ o como un vector fila en $\mathbb{F}_2^n$ por medio del isomorfismo natural:
+La construcción de las claves y el cifrado en HQC requiere generar elementos en el anillo $\mathcal{R} = \mathbb{F}_2[X]/(X^n - 1)$ a partir de un flujo pseudoaleatorio provisto por la función extensible SHAKE256. Todo elemento sera un polinomio $v = \sum_{i=0}^{n-1} v_i X^i $ con $v_i \in \{0,1\}$. Este vector puede interpretarse de dos maneras, como un polinomio binario de grado menor que $n$ o como un vector fila en $\mathbb{F}_2^n$ por medio del isomorfismo natural:
 \begin{equation}
     v(X) = \sum_{i=0}^{n-1} v_i X^i \;\longleftrightarrow\; v = (v_0, v_1, \dots, v_{n-1}) \in \mathbb{F}_2^n,
 \end{equation}
@@ -161,6 +279,7 @@ Estos vectores tienen unos parámetros establecidos para cada uno de los niveles
 
 \begin{table}[H]
 \centering
+\footnotesize
 \caption{Parámetros de longitud y peso de los vectores en HQC-128.}
 \label{tab:hqc_vector_params}
 \begin{tabular}{lcl}
@@ -218,4 +337,158 @@ El sentido inverso garantiza matemáticamente que no se produzcan colisiones sec
 
 Por el contrario, un recorrido ascendente ($i = 0 \to \omega_r - 1$) podría fallar, ya que una coordenada previa $\text{supp}[j]$ ($j < i$) pudo haber tomado legítimamente el valor $i \in \{j, \dots, n-1\}$, provocando una nueva colisión al ejecutar $\text{supp}[i] \leftarrow i$.
 
-\section{Estado del arte}
+\section{ARITMÉTICA EN EL ANILLO (MULTIPLICACIÓN POLINOMIAL)}
+
+La operación aritmética central de HQC consiste en el producto de dos elementos $u(X), v(X) \in \mathcal{R} = \mathbb{F}_2[X]/(X^n - 1)$ \cite{HQC}. Debido a la estructura del polinomio módulo $X^n - 1$, se cumple la congruencia fundamental $X^n \equiv 1$, lo que implica que cualquier exponente $k \ge n$ se reduce directamente mediante aritmética modular sobre los índices ($X^k \equiv X^{k \text{ mod }n}$). En consecuencia, la multiplicación polinomial en $\mathcal{R}$ equivale a la convolución cíclica de dos vectores binarios de longitud $n$ donde cada coeficiente del producto pertenece a $\{0,1,...,n-1\}$.
+
+Este producto funciona igual que la multiplicación tradicional de polinomios, pero aplicando dos reglas simples:
+
+\begin{enumerate}
+    \item \textbf{Aritmética binaria sin acarreo:} Los coeficientes solo pueden valer $0$ o $1$. Las multiplicaciones entre coeficientes se resuelven con compuertas AND ($\cdot$) y las sumas con compuertas XOR ($\oplus$).
+    \item \textbf{Desbordamiento circular:} Como se trabaja módulo $X^n - 1$, se cumple que $X^n \equiv 1$. En la práctica, esto significa que cuando un exponente alcanza o supera el valor $n$, da la vuelta y vuelve a empezar desde cero ($X^k \equiv X^{k \bmod n}$).
+\end{enumerate}
+
+
+\subsection{Multiplicación de vector denso por disperso}
+En HQC nunca se multiplican dos vectores llenos de unos; siempre se multiplica un polinomio denso $u$ (como $h$ o $s$) por un polinomio disperso $v$ que tiene un peso de Hamming fijo, es decir una cantidad conocida de unos (como $x, y, r_1$ o $r_2$). 
+
+Aprovechando que el soporte $\text{Supp}(v)$ indica exactamente en qué posiciones están los unos de $v$, no es necesario operar con los ceros. Basta con tomar el vector denso $u$, rotarlo tantas posiciones como indique cada índice de $\text{Supp}(v)$ y sumar los resultados con XOR:
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.4\textwidth]{Figuras/sparse_dense.jpeg}
+    \caption{Esquema de multiplicación polinomial denso por disperso en el anillo $\mathcal{R}$ mediante rotaciones cíclicas indexadas por $\text{Supp}(v)$ y acumulación XOR.}
+    \label{fig:mult_denso_disperso}
+\end{figure}
+Gracias a esta propiedad, el cálculo pasa de requerir $n^2$ operaciones bit a bit a necesitar únicamente $\omega$ rotaciones circulares y sumas XOR, lo que agiliza enormemente el procesamiento del algoritmo.
+
+\section{CÓDIGOS CONCATENADOS REED-SOLOMON Y REED-MULLER}
+HQC utiliza la codificación Reed-Solomon y Reed-Muller como un código concatenado, introducido por Dave Forney en 1966, la concatenación de códigos es una técnica de corrección de errores que combina dos esquemas de codificación distintos en serie: un código externo ($\mathcal{C}_{\text{out}}$) y un código interno ($\mathcal{C}_{\text{in}}$), para lograr una capacidad de corrección muy alta manteniendo una complejidad de decodificación baja y manejable.
+
+En lugar de depender de un único código robusto, combina dos esquemas para dividir el problema, el código externo limpia el ruido masivo a nivel de bits (Reed-Muller) y el interno corrige los fallos residuales a nivel de símbolos (Reed-Solomon).
+
+\begin{figure}[H]
+    \centering
+    \small
+    \begin{equation*}
+        m \longrightarrow 
+        \underbrace{
+            \text{Cod. RS} \longrightarrow 
+            \overbrace{
+                \text{Cod. RM} \longrightarrow \text{Ruido } (e') \longrightarrow \text{Decod. RM}
+            }^{\text{Capa interna}} 
+            \longrightarrow \text{Decod. RS}
+        }_{\text{Capa externa}} 
+        \longrightarrow m
+    \end{equation*}
+    \caption{Estructura concatenada de las capas externa e interna en HQC.}
+    \label{fig:esquema_rmrs}
+\end{figure}
+
+Para integrar los códecs Reed-Solomon y Reed-Muller dentro de la estructura algebraica de HQC sin penalizar el tamaño de las claves ni comprometer la tasa de fallo de decodificación ($\text{DFR} < 2^{-128}$), la especificación introduce una modificación fundamental para cada código respecto a sus definiciones clásicas:
+
+\begin{itemize}
+    \item \textbf{Acortamiento código externo (Reed-Solomon):} 
+    Un código Reed-Solomon primitivo definido sobre el cuerpo finito $\mathbb{F}_{2^8}$ (o $GF(256)$) posee una longitud natural de $2^8 - 1 = 255\text{ bytes}$. En HQC-128, el código $\mathcal{RS}[255, 225, 31]$ se ``acorta'' (\textit{shortening}) a $\mathcal{RS}[46, 16, 31]$ fijando implícitamente en cero los primeros $209\text{ bytes}$ de información y resultando en un código parcial de $n_1 = 46$ bytes.
+
+    \item \textbf{Duplicado con multiplicidad 3 del código interno (Reed-Muller):} 
+    En lugar de emplear el código de primer orden $\mathcal{RM}(1, 7)$ de parámetros $[128, 8, 64]$ de forma aislada, HQC aplica un esquema de repetición de orden 3 en HQC-128 ($5$ en HQC-192 y HQC-256). Cada byte proveniente del codificador externo se transforma en un bloque de $128\text{ bits}$ que se duplica tres veces hasta conformar una palabra interna de $n_2 = 384\text{ bits}$, esto escala los parámetros del código a $[384, 8, 192]$, triplicando la distancia mínima a $d_2 = 192$ para maximizar la tolerancia frente al ruido criptográfico.
+\end{itemize}
+Esto resulta en una longitud de la palabra código  $c_{\text{RMRS}}$ resultante de $n_1 \cdot n_2 = 17 \, 664$ bits.
+\begin{figure}[H]
+\centering
+\large
+\begin{equation*}
+\underbrace{m}_{16\text{ bytes } (128\text{ b})} \xrightarrow{\;\mathcal{RS}[46,16,31]\;} \underbrace{c_{\text{RS}}}_{46\text{ bytes}} \xrightarrow{\;\mathcal{RM}(1,7) \times 3\;} \underbrace{c_{\text{RMRS}}}_{2\,208 \text{ bytes } (17\,664\text{ bits})}
+\end{equation*}
+\caption{Flujo y longitudes de datos durante la codificación concatenada con las modificaciones de HQC-128.}
+\label{fig:rmrs_modificados}
+\end{figure}
+
+\subsection{Códec Reed-Solomon}
+Los códigos Reed-Solomon, propuestos por Irving S. Reed y Gustave Solomon en 1960, son códigos lineales cíclicos no binarios que operan sobre símbolos pertenecientes a un cuerpo finito de Galois $\mathbb{F}_{2^m}$, para HQC, bytes sobre $\mathbb{F}_{2^8}$. Pertenecen a la clase de códigos MDS (Maximum Distance Separable), lo que significa que alcanzan la cota teórica de Singleton ($d = n_1 - k_1 + 1$), ofreciendo la máxima capacidad de corrección posible para una cantidad fija de símbolos de paridad \cite{RS_MIT}.
+
+Históricamente, estos códigos han sido ampliamente utilizados en diversas aplicaciones de ingeniería y comunicaciones. Se emplean para garantizar la integridad de los datos en dispositivos de almacenamiento y discos ópticos (CD, DVD y Blu-ray), redundancia en códigos visuales, tales como códigos QR y códigos de barras, además de que antiguamente fueron esenciales para la exploración espacial, ya que se utilizaron para proteger la transmisión de información durante las primeras misiones de la NASA con las sondas Voyager 1 y Voyager 2.
+
+\subsubsection{Funcionamiento}
+Reed-Solomon agrupa los bits en bloques de $8\text{ bits}$ (bytes) tratados como elementos de $\mathbb{F}_{2^8}$. Un mensaje de $k_1$ símbolos se interpreta como un polinomio $m(X)$ sobre $\mathbb{F}_{2^8}$, al cual se le concatenan $n_1 - k_1$ símbolos de redundancia obtenidos como el residuo de dividir $X^{n_1 - k_1} m(X)$ entre un polinomio generador $g(X)$ cuyas raíces son potencias consecutivas de un elemento primitivo $\alpha \in \mathbb{F}_{2^8}$. Gracias a esta estructura algebraica, un código $\mathcal{RS}[n_1, k_1, d_1]$ puede corregir hasta $\delta = \lfloor (d_1 - 1)/2 \rfloor = \lfloor (n_1 - k_1)/2 \rfloor$ bytes completamente alterados, sin importar si dentro de cada byte falló $1\text{ bit}$ o los $8\text{ bits}$ simultáneamente.
+
+\paragraph{Codificación}
+Para representar el mensaje de entrada de forma polinomial, se toman los $k_1$ símbolos $m = (m_0, m_1, \dots, m_{k_1-1}) \in \mathbb{F}_{2^8}^{k_1}$ con $k_1 = 16$ en HQC-128 y se asocia a un polinomio de mensaje $m(X) \in \mathbb{F}_{2^8}[X]$ de grado menor o igual a $k_1 - 1$:
+$$m(X) = \sum_{i=0}^{k_1-1} m_i X^i$$
+el código queda completamente determinado por un polinomio mónico generador $g(X) \in \mathbb{F}_{2^8}[X]$ de grado $n_1 - k_1 = 2\delta$ ($30$ en HQC-1), cuyas raíces son $2\delta$ potencias consecutivas de un elemento primitivo $\alpha \in \mathbb{F}_{2^8}$.
+El polinomio primitivo irreducible  de HQC es el 0x11D / 285, equivalente a $P(X) = X^8 + X^4 + X^3 + X^2 + 1$, tiene definido como elemento primitivo $\alpha = X$ (0x02), raíz de $P(X)$ y su primera raiz consecutiva (FCR) = 1. Para la instancia HQC-128 ($\delta = 15$), el polinomio generador mónico $g(X) \in \mathbb{F}_{2^8}[X]$ de grado $30$ esta definido como:
+$$\begin{aligned} g_1(x) &= 89 + 69x + 153x^2 + 116x^3 + 176x^4 + 117x^5 + 111x^6 + 75x^7 + 73x^8 + 233x^9 + 242x^{10} \\ &\quad + 233x^{11} + 65x^{12} + 210x^{13} + 21x^{14} + 139x^{15} + 103x^{16} + 173x^{17} + 67x^{18} + 118x^{19} + 105x^{20} \\ &\quad + 210x^{21} + 174x^{22} + 110x^{23} + 74x^{24} + 69x^{25} + 228x^{26} + 82x^{27} + 255x^{28} + 181x^{29} + x^{30} \end{aligned}$$
+
+Una vez definido el polinomio generador, construir una palabra código en forma sistemática requiere desplazar el polinomio del mensaje multiplicándolo por $X^{n_1-k_1}$. Luego, se calcula el polinomio de paridad $p(X)$ (de grado estrictamente menor a $n_1 - k_1$) como el residuo de la división polinomial entre $X^{n_1-k_1} m(X)$ y $g(X)$:
+$$p(X) = \big(X^{n_1-k_1} m(X)\big) \bmod g(X)$$
+
+Finalmente, para construir la palabra código $c(X)$, se debe tener en cuenta que en el cuerpo $\mathbb{F}_{2^8}$ la suma y la resta son operaciones idénticas ($+1 = -1$ por ser de característica $2$), el polinomio codificado se obtiene sumando ambos términos:
+$$c(X) = X^{n_1-k_1} m(X) + p(X)$$
+
+Por construcción, $c(X)$ es un múltiplo exacto de $g(X)$, lo que garantiza algebraicamente que $c(\alpha^j) = 0$ para todas las raíces $j \in \{1, \dots, 2\delta\}$, propiedad que posteriormente emplea el decodificador para detectar y localizar errores.
+
+\paragraph{Decodificación}
+A diferencia de la codificación sistemática, que se resuelve mediante una única división polinomial directa sobre $\mathbb{F}_{2^8}[X]$, el proceso de decodificación presenta una marcada asimetría algebraica. Dado que ni la cantidad de símbolos corruptos ni sus posiciones ni sus magnitudes son conocidas a priori, recuperar el mensaje original exige resolver un sistema de ecuaciones no lineales sobre el cuerpo finito. Por esta razón, su formulación se aborda desde una perspectiva funcional a través de una cadena secuencial de cuatro algoritmos:
+
+\begin{enumerate}
+    \item \textbf{Cálculo de síndromes:} Evaluación del polinomio recibido $r(X)$ en las $2\delta = 30$ raíces de $g(X)$ mediante la regla de Horner, obteniendo los valores $S_j = r(\alpha^{j+1})$ para $j \in \{0, \dots, 29\}$. Si todos los síndromes son nulos, la palabra recibida está libre de errores detectables.
+    \item \textbf{Algoritmo de Berlekamp-Massey ($\Lambda(X)$):} También llamado algoritmo Euclidiano extendido, define los pasos para calcular el polinomio localizador de errores que determina el polinomio de menor grado cuyas raíces inversas señalan las posiciones de los bytes alterados.
+    \item \textbf{Búsqueda de Chien:} Busca las posiciones de error evaluando $\Lambda(X)$ sobre los elementos del cuerpo correspondientes a las $46$ posiciones válidas del bloque acortado para identificar los índices exactos de fallo.
+    \item \textbf{Algoritmo de Forney:} Calcula las magnitudes de error, es decir, el valor exacto en $\mathbb{F}_{2^8}$ del error sobre cada símbolo corrupto para luego sumarlo mediante operación XOR sobre los bytes correspondientes de $r(X)$, restaurando así el mensaje original ${m}(X)$.
+\end{enumerate}
+
+\subsection{Códec Reed-Muller}
+Los códigos Reed-Muller, denotados $\mathcal{RM}(r, m)$ son una de las familias más antiguas y estructuradas de códigos correctores de errores lineales binarios, introducidos por Irving S. Reed y David E. Muller en 1954. Se caracterizan por dos parámetros enteros, el orden $r(0 \le r \le m)$ y la longitud del bloque $2^m$. En HQC se utiliza específicamente el código de primer orden $\mathcal{RM}(1, 7)$ con parámetros $[n_2' = 128, k_2 = 8, d_2' = 64]$: esto transforma bloques de 8 bits en palabras código de 128 bits con una distancia mínima de Hamming de 64.
+
+Fueron empleados por la NASA en las sondas Mariner (1971) para transmitir fotografías de Marte a través de canales con alta atenuación y ruido, tambien se utilizan en canales de control y señalización de redes móviles (como 4G LTE y 5G NR) para proteger tramas cortas con información crítica.
+
+\subsubsection{Funcionamiento}
+Un código $\mathcal{RM}(1, m)$ se construye evaluando funciones booleanas afines de $m$ variables sobre todos los puntos del espacio vectorial binario $\mathbb{F}_2^m$.
+\begin{equation}
+f(x_1, x_2, \dots, x_m) = a_0 \oplus a_1 x_1 \oplus a_2 x_2 \oplus \dots \oplus a_m x_m
+\end{equation}
+
+Para $m = 7$, los $8\text{ bits}$ de entrada corresponden exactamente a los coeficientes $(a_0, a_1, \dots, a_7) \in \mathbb{F}_2^8$. Al evaluar $f$ en las $2^7 = 128$ combinaciones posibles de $(x_1, \dots, x_7)$, se genera una palabra código de $128\text{ bits}$. Gracias a la ortogonalidad de estas funciones afines, las $2^8 = 256$ palabras código posibles están separadas entre sí por una distancia de Hamming de $64$ (excepto una palabra y su complemento bit a bit, que difieren en los $128\text{ bits}$), lo que permite tolerar tasas de error por bit muy elevadas \cite{HQC,MacWilliams1977}.
+
+\paragraph{Codificación}
+La palabra código se construye mediante una multiplicación vectorial-matricial en $\mathbb{F}_2$ ($c = u \cdot G_{\text{RM}}$), en HQC-128, cada byte proveniente del codificador externo Reed-Solomon se trata como un vector binario de $k_2 = 8\text{ bits}$, $u = (a_0, a_1, \dots, a_7) \in \mathbb{F}_2^8$.
+
+Una palabra del código $\mathcal{RM}(1, 7)$ de longitud $n_2' = 2^7 = 128\text{ bits}$ se obtiene al evaluar la función booleana afín asociada a los coeficientes de $u$ sobre los $128$ puntos del espacio vectorial $\mathbb{F}_2^7$:
+
+\begin{equation}
+f_u(x_1, \dots, x_7) = a_0 \oplus (a_1 \cdot x_1) \oplus (a_2 \cdot x_2) \oplus \dots \oplus (a_7 \cdot x_7)
+\end{equation}
+
+\begin{itemize}
+    \item Una fila de unos asociada al término independiente $a_0$, que actúa como bit de inversión global, es decir, complemento bit a bit de toda la palabra.
+    \item Siete filas base linealmente independientes asociadas a $(a_1, \dots, a_7)$, corresponden a la evaluación de cada variable booleana $x_j$ en las $128$ combinaciones binarias.
+\end{itemize}
+
+Al evaluar esta ecuación en las $128$ combinaciones posibles de $(x_1, \dots, x_7)$, obtenemos $128$ bits de salida, uno por cada fila de la tabla de verdad. Esa columna de $128\text{ bits}$ de salida es exactamente la palabra código $v_{\text{RM}}$. Una vez construida la palabra de $n_2' = 128$ bits, HQC especifica repetir la palabra código base $\mu$ veces ($\mu = 3$ en HQC-1; $\mu = 5$ en HQC-3 y HQC-5). Así, el bloque codificado final tiene longitud $n_2 = 3 \times 128 = 384\text{ bits}$:$$y_i = \big(v_{\text{RM}} \parallel v_{\text{RM}} \parallel v_{\text{RM}}\big) \in \mathbb{F}_2^{384}$$Esta repetición eleva la distancia mínima de Hamming del bloque interno de $d_2' = 64$ a $d_2 = 3 \times 64 = 192$.
+
+\paragraph{Decodificación}
+Se utiliza la transformada rápida de Hadamard (FHT, Fast Hadamard Transform), implementada mediante una red mariposa (\textit{butterfly network}) de $\log_2(128) = 7$ etapas de sumas y restas enteras, seguida de un detector de pico máximo absoluto (\textit{peak finder}). El índice del valor extremo entrega los $7\text{ bits}$ $(a_1, \dots, a_7)$ y su signo determina el bit $a_0$.
+
+Al decodificar, el receptor recibe un segmento ruidoso $\tilde{y}_i = (\tilde{y}_{i,0} \parallel \tilde{y}_{i,1} \parallel \tilde{y}_{i,2}) \in \mathbb{F}_2^{384}$. Decodificar cada copia de $128\text{ bits}$ por separado mediante decisión dura (\textit{hard-decision}) desperdiciaría información sobre la confiabilidad de cada bit; por ello, HQC emplea decodificación con entrada blanda (\textit{soft-decision}) en tres etapas:
+
+\begin{enumerate}
+    \item Se realiza una acumulación blanda de copias mediante la suma aritmética de los bits homólogos de las $\mu = 3$ copias recibidas para formar un vector entero $\mathbf{s} \in \{0, 1, 2, 3\}^{128}$, donde $s_j = \tilde{y}_{i,0}[j] + \tilde{y}_{i,1}[j] + \tilde{y}_{i,2}[j]$ para $j \in \{0, \dots, 127\}$.
+
+    \item Se aplica la Transformada Rápida de Hadamard (FHT) para calcular la correlación entre el vector de confiabilidad $w \in \mathbb{Z}^{128}$ con componentes $w_j = 3 - 2s_j \in \{-3, -1, +1, +3\}$ y las $256$ palabras código posibles. Esto equivale a multiplicar $w$ por la matriz ortogonal de Hadamard $H_{128} = H_2^{\otimes 7}$, obtenida recursivamente mediante la contruccion de Sylvester a partir de $H_2 = \left(\begin{smallmatrix} 1 & 1 \\ 1 & -1 \end{smallmatrix}\right)$:
+    \begin{equation}
+        H_{128} = H_2^{\otimes 7} = \underbrace{H_2 \otimes H_2 \otimes \dots \otimes H_2}_{7 \text{ veces}}, \qquad \text{donde } H_2 = \begin{pmatrix} 1 & 1 \\ 1 & -1 \end{pmatrix}
+    \end{equation}
+    \begin{figure}[H]
+        \centering
+        \includegraphics[width=0.7\linewidth]{Figuras/sylv_cons.png}
+        \caption{Construcción recursiva de las matrices ortogonales de Sylvester-Hadamard $H_{2^k} = H_2 \otimes H_{2^{k-1}}$ ilustrada desde $H_1$ hasta $H_{32}$. Tomado de \cite{hadamard_2022}}
+        \label{fig:sylv_cons}
+    \end{figure}
+
+    \item Finalmente, se debe buscar el pico máximo para recuperar el byte original, cada componente del vector espectral $\hat{w} = (\hat{w}_0, \dots, \hat{w}_{127})$ mide el grado de similitud entre el bloque recibido y una palabra código base ($a_0 = 0$). Dado que complementar una palabra código ($a_0 = 1$) únicamente invierte el signo de su correlación, la búsqueda entre las $256$ palabras válidas se reduce a localizar el índice $k^* \in \{0, \dots, 127\}$ de mayor magnitud absoluta:
+    \begin{equation}
+        k^* = \arg\max_{0 \le k \le 127} |\hat{w}_k|.
+    \end{equation}
+
+    A partir de este valor extremo se reconstruye el byte corregido $\hat{c}_i = (a_0, a_1, \dots, a_7) \in \mathbb{F}_2^8$: la descomposición binaria de $7\text{ bits}$ del índice $k^*$ entrega los coeficientes lineales $(a_1, \dots, a_7)$, mientras que el signo de $\hat{w}_{k^*}$ determina el bit de inversión $a_0$ ($a_0 = 0$ si $\hat{w}_{k^*} > 0$ y $a_0 = 1$ si $\hat{w}_{k^*} < 0$).
+\end{enumerate}

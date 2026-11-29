@@ -12,11 +12,10 @@
     bmargin=2cm
 }
 
-\RequirePackage{setspace}
+\usepackage{setspace}
+\singlespacing
 
-\AtBeginDocument{%
-    \setstretch{1.2}
-}
+%\AtBeginDocument{\setstretch{1.2}}
 
 \setlength{\parskip}{\baselineskip}
 
@@ -27,6 +26,18 @@
 \usepackage{caption}
 \usepackage{subcaption}
 \usepackage{enumitem}
+\usepackage{tabularx}
+\newlist{tabitemize}{itemize}{1}
+\setlist[tabitemize]{
+  label=,
+  leftmargin=*,
+  topsep=10pt,
+  partopsep=0pt,
+  parsep=0pt,
+  itemsep=2pt,
+  before=\vspace{-\baselineskip},
+  after=\vspace{-\baselineskip}
+}
 
 % Matemáticas
 \usepackage{physics}
@@ -59,6 +70,7 @@
 \usepackage{tocvsec2}
 \usepackage{amsmath}
 \usepackage[ruled,vlined,linesnumbered,spanish]{algorithm2e}
+\usepackage{csquotes}
 
 % Idioma
 \usepackage[spanish,es-tabla]{babel}
@@ -74,7 +86,7 @@
 \usepackage[titletoc]{appendix}
 
 % Títulos
-\usepackage{titlesec}
+\usepackage[explicit]{titlesec}
 
 
 
@@ -107,10 +119,11 @@
 	
 \titleformat{\chapter}{\centering\large\bf}{\thechapter.}{1.5em}{}
 \titleformat{\section}{\normalsize\bf}{\thesection}{1.5em}{}
-\titleformat{\subsection}{\normalsize\bf}{\thesubsection}{1.5em}{}
-\titleformat{\subsubsection}{\normalsize\it}{\thesubsubsection}{1.5em}{}
+\titleformat{\subsection}[runin]{\normalsize\bf}{\thesubsection}{1.5em}{}[.]
+\titleformat{\subsubsection}[runin]{\normalsize\bf}{\thesubsubsection}{1.5em}{}[.]
+\titleformat{\paragraph}[runin]{\normalsize\bf}{}{0pt}{}[.]
 
-\setcounter{secnumdepth}{5}
+\setcounter{secnumdepth}{3}
 
 \addtocontents{toc}{\protect\renewcommand{\protect\cftchapleader}
         {\protect\cftdotfill{\cftsecdotsep}}}  % puts leader dots on chapters.

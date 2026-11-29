@@ -1,0 +1,345 @@
+\section{MÓDULO SHA3, SHAKE Y FUNCIÓN ESPONJA}
+
+La implementación de este módulo se organiza en cuatro niveles: \texttt{keccak\_sponge} $\rightarrow$ \texttt{keccak\_c} $\rightarrow$ \texttt{keccak\_p} $\rightarrow$ $\theta \rightarrow \rho \rightarrow \pi \rightarrow \chi \rightarrow \iota$. La Tabla~\ref{hw:mod} resume cada submódulo.
+
+\begin{table}[H]
+\centering\footnotesize
+\begin{tabular}{p{3cm}p{2.0cm}p{4.8cm}p{5.5cm}}
+\toprule
+Submódulo & Tipo & Función & Costo / estructura \\
+\midrule
+\texttt{theta}  & combinacional & $\theta$ & 3200 XOR2 equivalentes \\
+\texttt{rho}    & combinacional & $\rho$ & solo cableado \\
+\texttt{pi}     & combinacional & $\pi$ & solo cableado \\
+\texttt{chi}    & combinacional & $\chi$ & 1600 funciones de 3 entradas \\
+\texttt{iota}   & combinacional & $\iota$ & ROM de 24 entradas, 7 XOR \\
+\texttt{keccak\_p} & combinacional & una ronda $\mathrm{Rnd}=\iota\circ\chi\circ\pi\circ\rho\circ\theta$ & suma de los cinco \\
+\texttt{keccak\_c} & secuencial & registro de estado, contador de 24 rondas, escritura por lane & 1607 FF \\
+\texttt{keccak\_sponge\_pkg} & paquete & códigos de modo y palabra de comando & --- \\
+\texttt{keccak\_sponge} & secuencial (FSM) & absorción, relleno, exprimido y \emph{handshake} de 64 bits & $\approx 89$ FF de control \\
+\bottomrule
+\end{tabular}
+\caption{Módulos del núcleo SHA-3 y }
+\label{hw:mod}
+\end{table}
+\noindent\textbf{Una ronda por ciclo.} Se eligió una arquitectura iterativa que ejecuta una ronda completa (los cinco pasos en cadena combinacional) por ciclo de reloj. \textsc{Keccak}-p[1600,24] se completa en 24 ciclos, con un registro de 1600 bits. La alternativa de ejecutar $k$ rondas por ciclo reduciría la latencia a $24/k$ ciclos a costa de una ruta combinacional $k$ veces más larga sacrificando área y disminuyendo la $F_{max}$. La estructura con una ronda por ciclo es válida bajo la libertad de implementación de la especificación \cite{NIST_FIPS_202}.
+
+\noindent\textbf{Esponja por lanes.} Como el rate de las cuatro instancias es múltiplo de 64 bits (Tabla~\ref{tab:modos_sha3}), la absorción y el exprimido se hacen en palabras de 64 bits que coinciden con los límites de lane. Esto elimina la lógica de desalineación entre el flujo de entrada y el estado.
+
+\subsection{Interfaz y protocolo de la entidad top \texttt{keccak\_sponge}}
+La entrada usa como protocolo un \textit{handshake} de \texttt{in\_valid/in\_ready} y un bus de datos \texttt{in\_data[63:0]}. La primera palabra aceptada es el comando que le indica la configuración de operación al modulo y le siguen $\lceil \texttt{msg\_len}/8\rceil$ palabras de mensaje, gracias a que la longitud de la entrada va especificada en el comando, los bytes no válidos de la última palabra se ignoran de manera automática.
+
+La salida también opera mediante \textit{handshake} con \texttt{out\_valid/out\_ready/out}, el modulo exportara $\lceil \texttt{out\_len}/8\rceil$ palabras por el bus de datos \textit{\_data[63:0]} y la ultima palabra del flujo es confirmada con el pin \textit{out\_last} en alto durante ese ciclo, los bytes sobrantes de la última palabra salen puestos a 0 siempre que se haya especificado una salida finita en el comando inicial o el modo de operación sea una función SHA-3. Hasta que la salida termina no se acepta otro comando. 
+
+Dado que el módulo tiene modo de operación con salida infinita (solo en SHAKE), cuenta con una entrada \texttt{abort}, que cancela la operación y devuelve la FSM a \texttt{S\_CMD}.
+
+\begin{table}[H]
+\centering
+\footnotesize
+\caption{Interfaz de \texttt{keccak\_sponge}}
+\label{hw:if2}
+\begin{tabularx}{\textwidth}{l l >{\raggedright\arraybackslash}X}
+\toprule
+\textbf{Puerto} & \textbf{Dirección / ancho} & \textbf{Protocolo} \\
+\midrule
+\texttt{in\_valid} & entrada & Indica palabra válida en el bus de entrada (\textit{handshake} de absorción) \\
+\texttt{in\_ready} & salida & Indica disponibilidad para recibir una nueva palabra de entrada \\
+\texttt{in\_data} & entrada, 64 b & 1° palabra = comando; luego $\lceil\texttt{msg\_len}/8\rceil$ palabras; los bytes no válidos de la última se ignoran \\
+\texttt{out\_valid} & salida & Indica palabra válida disponible en el bus de salida (\textit{handshake} de extracción) \\
+\texttt{out\_ready} & entrada & Indica que el módulo receptor puede capturar la palabra de salida \\
+\texttt{out\_data} & salida, 64 b & $\lceil\texttt{out\_len}/8\rceil$ palabras; bytes sobrantes de la última puestos a 0 \\
+\texttt{out\_last} & salida & Señaliza la última palabra de salida; no se acepta otro comando hasta terminar \\
+\texttt{abort} & entrada, opcional & Pulso de 1 ciclo; cancela y vuelve a \texttt{S\_CMD} \\
+\texttt{BIG\_ENDIAN\_WORDS} & genérico (\texttt{boolean}) & Intercambia los 8 bytes de cada palabra de datos; nunca el comando ni el orden de bits \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+El paquete \texttt{keccak\_sponge\_pkg} define los códigos de modo y la palabra de comando de 64 bits que es la primera palabra de entrada de \texttt{keccak\_sponge} (Tabla \ref{tab:cmd}). Las funciones \texttt{make\_cmd} y \texttt{make\_cmd\_stream} construyen la palabra; la segunda fija \texttt{out\_len=0xFFFFFFFF}, que activa el modo sin límite.
+
+\begin{table}[ht]
+\centering
+\small
+\caption{Formato de la palabra de comando}
+\label{tab:cmd}
+\begin{tabular}{lll}
+\toprule
+Parámetro & Rango & Entrada \\
+\midrule
+Modo de operación & \texttt{[1:0]} & \texttt{00}: SHAKE128 \\
+     &                & \texttt{01}: SHAKE256 \\
+     &                & \texttt{10}: SHA3-256 \\
+     &                & \texttt{11}: SHA3-512 \\
+Nulo & \texttt{[7:2]} & Inactivo \\
+Longitud de la entrada & \texttt{[31:8]} & Longitud del mensaje en bytes (24 bits, puede ser 0) \\
+Longitud de la salida & \texttt{[63:32]} & bytes (SHAKE); \texttt{0xFFFFFFFF} = sin límite; ignorada en SHA3 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+La longitud de mensaje de 24 bits limita la entrada a $2^{24}-1$ bytes y el valor \texttt{0xFFFFFFFF} reservado deja
+la salida finita en $2^{32}-2$ bytes como máximo. Además, el módulo solo maneja mensajes alineados a byte. FIPS 202 permite
+restringir las longitudes soportadas \cite{NIST_FIPS_202} y cubre el caso de mensajes alineados a byte en su Tabla~6 al final de la especificación.
+
+En el estado \texttt{S\_CMD}, el módulo decodifica el comando ingresado y fija tres cosas, tomadas de la Tabla~\ref{tab:modos_sha3}: el número de lanes del rate (\texttt{rate\_lanes}: 21, 17, 17, 9), el byte de sufijo (\texttt{0x1F} para SHAKE, \texttt{0x06} para SHA3) y la longitud de salida (la del comando para SHAKE; 32 B para SHA3-256 y 64 B para SHA3-512). Si el campo de salida vale \texttt{0xFFFFFFFF} en un modo SHAKE se activa \texttt{unlimited}; en modos SHA3 ese valor no tiene efecto. En el mismo ciclo en que se acepta el comando se emite \texttt{clear} al núcleo, de modo que cada operación empieza con el estado en cero
+(así también se descarta cualquier resto de una operación abortada).
+
+\subsection{Verificación funcional}
+
+La validación funcional del bloque se llevó a cabo de forma jerárquica tomando como referencia oficial los vectores de prueba de respuesta conocida (\textit{Known Answer Tests}, KAT) publicados por el equipo desarrollador de Keccak en el repositorio \textit{eXtended Keccak Code Package} (XKCP) Disponible en: \url{https://github.com/XKCP/XKCP.git}. El proceso de verificación en simulación RTL se dividió en dos etapas:
+
+\begin{enumerate}
+    \item \textbf{Validación del núcleo de permutación (\texttt{keccak\_c}):} En primer lugar, se contrastaron las salidas intermedias y finales de las $24\text{ rondas}$ de la permutación Keccak-$f[1600]$ frente a los estados de referencia del repositorio XKCP, verificando la correcta aplicación de los pasos $\theta$, $\rho$, $\pi$, $\chi$ e $\iota$ así como el ordenamiento de bytes dentro de cada carril de $64\text{ bits}$.
+
+    \item \textbf{Validación del envoltorio completo (\texttt{keccak\_sponge}):} Una vez verificado el núcleo, se evaluó la entidad completa incluyendo la decodificación de comandos, el control de flujo (\textit{handshake}) y el relleno \textit{pad10*1}. Las salidas generadas en hardware se compararon bit a bit contra los KAT de XKCP para las cuatro funciones soportadas (\texttt{SHAKE128}, \texttt{SHAKE256}, \texttt{SHA3-256} y \texttt{SHA3-512}), cubriendo mensajes vacíos (\texttt{msg\_len = 0}), longitudes no alineadas a palabra de $64\text{ bits}$, mensajes multibloque y extracciones extendidas (\textit{squeezing}) de longitud variable.
+\end{enumerate}
+
+\subsection{Latencia y rendimiento}
+
+\begin{table}[ht]
+\centering\footnotesize
+\begin{tabular}{p{5.5cm}cp{4.6cm}}
+\toprule
+Evento & Ciclos & Observación \\
+\midrule
+Aceptar el comando (\texttt{S\_CMD}) & 1 & \\
+Absorber una palabra de 64 bits & 1 & con \texttt{in\_valid} permanente \\
+Relleno (\texttt{S\_PAD1} y \texttt{S\_PAD2}) & 2 & solo en el último bloque \\
+Una permutación & 26 & 1 de \texttt{S\_PSTART}, 24 de rondas, 1 hasta ver \texttt{done} \\
+Entregar una palabra de salida & 1 & con \texttt{out\_ready} permanente \\
+\bottomrule
+\end{tabular}
+\caption{Costo en ciclos de cada evento.}
+\label{hw:lat}
+\end{table}
+
+Con $r_B$ el rate en bytes, $n$ el mensaje y $d$ la salida (bytes), el número de permutaciones es
+$N_{\mathrm{abs}}=\lfloor n/r_B\rfloor+1$ y $N_{\mathrm{sq}}=\lceil d/r_B\rceil-1$, y la latencia
+\[
+T\approx 1+\lceil n/8\rceil+2+26\,(N_{\mathrm{abs}}+N_{\mathrm{sq}})+\lceil d/8\rceil\ \text{ciclos}.
+\]
+
+
+
+%=================================================================================
+
+\subsection{Convención de bits del hardware}\label{sec:hw-bits}
+
+Todos los módulos de paso y \texttt{keccak\_c} usan vectores ascendentes de 1600 bits (índices \texttt{0 to 1599}) con la convención
+\begin{equation}
+  \texttt{state(64}\cdot n+z\texttt{)} \;=\; \text{bit } z \text{ del lane } n,\qquad n=x+5y,
+  \label{eq:hw-index}
+\end{equation}
+
+que traduce la ecuación:
+
+\begin{equation}
+S[64(5y+x)+z]=A[x,y,z]
+\end{equation}
+
+Por tanto la conversión entre la cadena de estado $S$ y el arreglo $A$ de FIPS 202 \cite{NIST_FIPS_202} es solo una cuestión de nombres de cables y no consume lógica.
+
+Los lanes que entran o salen de \texttt{keccak\_c} usan vectores descendentes (\texttt{63 downto 0}) donde el índice es el peso del bit, igual que los demás módulos del proyecto (índice 0 = LSB). Entre ambas representaciones el único cambio es una copia índice a índice, \texttt{lane(z) <= state(64*l + z)}.
+
+El genérico \texttt{BIG\_ENDIAN\_WORDS} es una utilidad extra que cuando se fija en \texttt{true} al instanciarse, intercambia los 8 bytes de cada palabra de datos (nunca el comando) sin tocar el orden de bits dentro de cada byte, esto resulta en la inversión del orden de entrada de los bytes a las \textit{lanes} y por consecuencia, en la inversión de los bytes de la salida al finalizar la permutación.
+
+
+\subsection{Máquina de estados}
+
+La FSM tiene siete estados (diagrama de la página~5 del \texttt{.drawio}). \texttt{ret\_state} guarda a qué estado volver tras una permutación.
+
+\begin{figure}[htbp]
+\centering
+\resizebox{\textwidth}{!}{%
+\begin{tikzpicture}[
+    ->,
+    >=Stealth,
+    every state/.style={thick, fill=gray!8, minimum size=1.45cm, font=\ttfamily\scriptsize},
+    every edge/.style={draw, thick},
+    lbl/.style={font=\scriptsize, align=center, fill=white, inner sep=1.5pt, rounded corners=1pt}
+]
+    % Fila superior: flujo principal de la esponja
+    \node[state, initial, initial text={rst}] (cmd)  at (0,0)    {S\_CMD};
+    \node[state]                              (abs)  at (3.3,0)  {S\_ABSORB};
+    \node[state]                              (pad1) at (6.6,0)  {S\_PAD1};
+    \node[state]                              (pad2) at (9.9,0)  {S\_PAD2};
+    \node[state]                              (sqz)  at (13.2,0) {S\_SQUEEZE};
+
+    % Fila inferior: subrutina de permutación Keccak-f[1600]
+    \node[state, fill=gray!16] (pwait)  at (4.8,-3.6) {S\_PWAIT};
+    \node[state, fill=gray!16] (pstart) at (9.9,-3.6) {S\_PSTART};
+
+    % Transiciones horizontales directas (etiquetas abajo para despejar los arcos superiores)
+    \path (cmd)  edge node[below=4pt, lbl] {\texttt{in\_valid}\\(\texttt{msg\_len}>0)} (abs)
+          (abs)  edge node[below=4pt, lbl] {fin msg\\(sin llenar)} (pad1)
+          (pad1) edge node[below=4pt, lbl] {1 ciclo} (pad2);
+
+    % Arcos superiores concéntricos (salto y retornos a S_CMD)
+    \path (cmd)  edge[bend left=28]  node[above=2pt, lbl] {\texttt{in\_valid} $\land$ \texttt{msg\_len}=0} (pad1)
+          (pad2) edge[bend right=38] node[above=2pt, lbl] {\texttt{out\_left}=0} (cmd)
+          (sqz)  edge[bend right=46] node[above=2pt, lbl] {\texttt{out\_ready} $\land$ última palabra} (cmd);
+
+    % Invocaciones a la subrutina de permutación (guardando ret_state)
+    \path (abs)  edge[out=249, in=208, looseness=1.5] node[below=2pt, lbl, pos=0.52] {bloque lleno (\texttt{ret})} (pstart)
+          (pad2) edge[bend left=10] node[right=3pt, lbl, pos=0.366, fill=none] {\texttt{out\_left}>0\\(\texttt{ret=S\_SQUEEZE})} (pstart)
+          (sqz)  edge[bend left=16] node[right=3pt, lbl, pos=0.52] {\texttt{out\_ready} $\land$\\rate agotado} (pstart);
+
+    % Ejecución y retorno de la permutación (c_done -> ret_state)
+    \path (pstart) edge node[above=2pt, lbl] {\texttt{c\_start}=1} (pwait)
+          (pwait)  edge[dashed, bend left=12] node[left=3pt, lbl, pos=0.52] {\texttt{c\_done}\\(\texttt{ret=S\_ABSORB})} (abs)
+          (pwait)  edge[dashed, bend left=10] node[left=3pt, lbl, pos=0.45] {\texttt{c\_done}\\(\texttt{ret=S\_PAD1})} (pad1)
+          (pwait)  edge[dashed, out=25, in=-155] node[above=2pt, lbl, pos=0.36] {\texttt{c\_done} (\texttt{ret=S\_SQUEEZE})} (sqz);
+\end{tikzpicture}%
+}
+\caption{Diagrama de estados de la unidad de control de \texttt{keccak\_sponge} (las líneas discontinuas representan el retorno dinámico según \texttt{ret\_state}; se omite la transición global de \texttt{abort})}
+\label{hw:fsm}
+\vspace{4pt}
+\raggedright\footnotesize\textbf{Fuente:} Elaboración propia.
+\end{figure}
+
+
+La unidad de control de \texttt{keccak\_sponge} (Figura~\ref{hw:fsm}) coordina el ciclo completo de absorción, relleno y extracción mediante siete estados organizados en cuatro fases operativas:
+
+\begin{itemize}
+    \item \textbf{Recepción de comando (\texttt{S\_CMD}):} Mantiene habilitada la recepción (\texttt{in\_ready = 1}, \texttt{out\_valid = 0}). Al activarse \texttt{in\_valid}, emite un pulso de limpieza (\texttt{clear}) sobre el estado interno y registra el modo de operación, la longitud del mensaje (\texttt{msg\_len}) y la longitud de salida (\texttt{out\_len}). Si \texttt{msg\_len = 0}, salta directamente a \texttt{S\_PAD1}; en caso contrario, avanza a \texttt{S\_ABSORB}.
+
+    \item \textbf{Absorción del mensaje (\texttt{S\_ABSORB}):} Conserva \texttt{in\_ready = 1} para capturar palabras de $64\text{ bits}$. Con cada transferencia válida (\texttt{in\_valid = 1}), aplica una operación XOR entre la palabra entrante (previamente enmascarada si es parcial) y el carril (\textit{lane}) indicado por \texttt{lane\_idx}. Si se completa un bloque de tasa (\textit{rate}), invoca la permutación (\texttt{S\_PSTART}) registrando como retorno \texttt{ret\_state = S\_ABSORB}, o bien \texttt{ret\_state = S\_PAD1} cuando los bytes restantes coinciden exactamente con el final del mensaje (\texttt{bytes\_left = 8}). Si el mensaje concluye con una palabra parcial o sin llenar el bloque, pasa directamente a \texttt{S\_PAD1}.
+
+    \item \textbf{Aplicación del relleno (\texttt{S\_PAD1} y \texttt{S\_PAD2}):} Con ambas interfaces externas deshabilitadas (\texttt{in\_ready = 0}, \texttt{out\_valid = 0}), el relleno \textit{pad10*1} se ejecuta en dos ciclos consecutivos: en \texttt{S\_PAD1} se aplica XOR con el byte de separación de dominio desplazado a su posición (\texttt{suffix} $\ll 8 \cdot \texttt{pad\_off}$) dentro de \texttt{pad\_lane}, y en \texttt{S\_PAD2} se aplica XOR con \texttt{0x80} sobre el byte más significativo (byte~7) del último carril de tasa (\texttt{rate\_lanes - 1}). Finalizado el relleno, si \texttt{out\_left = 0} retorna a \texttt{S\_CMD}; de lo contrario, inicia la permutación con \texttt{ret\_state = S\_SQUEEZE}.
+
+    \item \textbf{Subrutina de permutación (\texttt{S\_PSTART} y \texttt{S\_PWAIT}):} Encapsula el disparo y espera del núcleo \texttt{keccak\_f1600}. El estado \texttt{S\_PSTART} activa \texttt{c\_start = 1} durante un ciclo de reloj y transiciona inmediatamente a \texttt{S\_PWAIT}, donde la máquina permanece en espera hasta detectar \texttt{c\_done = 1}, momento en el que salta al estado almacenado en \texttt{ret\_state}.
+
+    \item \textbf{Extracción de salida (\texttt{S\_SQUEEZE}):} Activa \texttt{out\_valid = 1} exponiendo el carril \texttt{lane\_idx} en el bus de salida. Cada vez que el receptor confirma lectura (\texttt{out\_ready = 1}), descuenta $8\text{ bytes}$ a \texttt{out\_left}; al entregar la última palabra regresa a \texttt{S\_CMD}, mientras que si se agota el bloque de tasa con bytes pendientes invoca nuevamente \texttt{S\_PSTART} con \texttt{ret\_state = S\_SQUEEZE}.
+\end{itemize}
+
+De manera transversal, la aserción de \texttt{abort = '1'} reinicia la operación devolviendo el control a \texttt{S\_CMD}; no obstante, si la cancelación ocurre durante \texttt{S\_PSTART} o \texttt{S\_PWAIT}, la FSM aguarda primero la señal \texttt{c\_done} antes de retornar a \texttt{S\_CMD} para garantizar que el núcleo de permutación finalice su ronda de forma consistente.
+
+\begin{table}[ht]
+\centering
+\footnotesize
+\caption{Estados, acciones y transiciones de la FSM de \texttt{keccak\_sponge}}
+\label{hw:fsm}
+\begin{tabularx}{\textwidth}{l >{\raggedright\arraybackslash}X >{\raggedright\arraybackslash}X}
+\toprule
+\textbf{Estado} & \textbf{Acción en el estado} & \textbf{Siguiente estado} \\
+\midrule
+\texttt{S\_CMD}     & \texttt{in\_ready=1}; con \texttt{in\_valid}: \texttt{clear}, carga de modo, longitudes y configuración. & \texttt{msg\_len=0} $\to$ \texttt{S\_PAD1}; si no $\to$ \texttt{S\_ABSORB}. \\
+\texttt{S\_ABSORB}  & \texttt{in\_ready=1}; con \texttt{in\_valid}: XOR de la palabra (enmascarada si es parcial) en el carril \texttt{lane\_idx}. & Palabra completa y bloque lleno $\to$ \texttt{S\_PSTART} (\texttt{ret=S\_ABSORB}, o \texttt{S\_PAD1} si \texttt{bytes\_left=8}); última palabra completa sin llenar bloque o palabra parcial $\to$ \texttt{S\_PAD1}. \\
+\texttt{S\_PAD1}    & XOR del byte de sufijo ($\texttt{suffix} \ll 8\cdot\texttt{pad\_off}$) en \texttt{pad\_lane} (byte \texttt{pad\_off}). & $\to$ \texttt{S\_PAD2}. \\
+\texttt{S\_PAD2}    & XOR de \texttt{0x80} en el byte 7 del carril \texttt{rate\_lanes-1}. & \texttt{out\_left=0} $\to$ \texttt{S\_CMD}; si no $\to$ \texttt{S\_PSTART} (\texttt{ret=S\_SQUEEZE}). \\
+\texttt{S\_PSTART}  & \texttt{c\_start=1} (\texttt{start=1} al núcleo) durante 1 ciclo. & $\to$ \texttt{S\_PWAIT}. \\
+\texttt{S\_PWAIT}   & Espera \texttt{c\_done}. & Con \texttt{c\_done} $\to$ \texttt{ret\_state}. \\
+\texttt{S\_SQUEEZE} & \texttt{out\_valid=1}, entrega el carril \texttt{lane\_idx}; con \texttt{out\_ready}, resta 8 a \texttt{out\_left}. & Con \texttt{out\_ready}: última palabra $\to$ \texttt{S\_CMD}; rate agotado $\to$ \texttt{S\_PSTART} (\texttt{ret=S\_SQUEEZE}). \\
+\bottomrule
+\end{tabularx}
+\vspace{4pt}
+\raggedright\footnotesize\textbf{Nota:} Con \texttt{abort='1'}, cualquier estado vuelve a \texttt{S\_CMD}; en \texttt{S\_PSTART} y \texttt{S\_PWAIT} se espera antes a \texttt{c\_done}.
+\end{table}
+
+Con \texttt{abort='1'} cualquier estado vuelve a \texttt{S\_CMD}; en \texttt{S\_PSTART} y \texttt{S\_PWAIT} se espera antes a
+\texttt{c\_done} porque el núcleo no puede interrumpirse a mitad de rondas (como máximo unos 26 ciclos).
+
+\subsection{Absorción}
+
+En \texttt{S\_ABSORB}, la palabra de entrada (con intercambio de bytes si \texttt{BIG\_ENDIAN\_WORDS}) se combina con XOR en el lane
+\texttt{lane\_idx} mediante \texttt{c\_we}, \texttt{c\_sel} y \texttt{c\_din}. El contador \texttt{bytes\_left}
+(24 bits) cuenta los bytes por absorber. La prueba \texttt{bytes\_left(23 downto 3) = 0} detecta que quedan entre 1 y 7 bytes:
+en ese caso se enmascaran a cero los bytes no válidos de la palabra (\texttt{nb = bytes\_left(2 downto 0)}), de modo que el XOR
+solo aporta bytes del mensaje. Cuando \texttt{lane\_idx = rate\_lanes-1} el bloque está lleno y se lanza una permutación;
+si el mensaje termina exactamente en el límite del bloque (\texttt{bytes\_left=8}), \texttt{ret\_state} apunta a
+\texttt{S\_PAD1} y el relleno va a un bloque nuevo, tal como exige pad10*1 cuando $m$ es múltiplo de $r$
+\cite[Alg.~9]{fips202} (el relleno nunca es vacío).
+
+\subsection{Relleno en dos ciclos}
+
+El relleno multi-tasa de la ecuación \eqref{eq:pad} se reparte en dos XOR sobre el estado, uno por estado:
+\begin{lstlisting}[language=VHDL,basicstyle=\ttfamily\footnotesize,breaklines=true,frame=single]
+when S_PAD1 =>   -- byte de sufijo (0x1F / 0x06)
+  c_we  <= '1';
+  c_sel <= std_logic_vector(to_unsigned(pad_lane, 5));
+  c_din <= std_logic_vector(shift_left(resize(unsigned(suffix), 64), 8*pad_off));
+when S_PAD2 =>   -- bit final 0x80 en el ultimo byte del rate
+  c_we  <= '1';
+  c_sel <= std_logic_vector(to_unsigned(rate_lanes - 1, 5));
+  c_din(63) <= '1';
+\end{lstlisting}
+\texttt{pad\_lane} y \texttt{pad\_off} se calculan durante la absorción: si el último lane es parcial,
+\texttt{pad\_lane=lane\_idx} y \texttt{pad\_off=bytes\_left mod 8}; si el mensaje es múltiplo de 8 bytes, el sufijo va
+al byte 0 del lane siguiente. Como los bytes del bloque fuera del mensaje son cero, XOR del sufijo y XOR de \texttt{0x80}
+equivalen a XOR del bloque rellenado completo (Alg.~\ref{alg:sponge-lane}). Además, cuando ambos caen en el mismo byte
+(un byte de relleno), el resultado coincide con $\texttt{0x86}$/$\texttt{0x9F}$ de la \cite[Tabla~6]{fips202}.
+
+\subsection{Permutación}
+
+\texttt{S\_PSTART} genera un pulso \texttt{c\_start} de un ciclo y \texttt{S\_PWAIT} espera \texttt{c\_done}. Desde que se
+entra a \texttt{S\_PSTART} hasta que la FSM pasa a \texttt{ret\_state} transcurren 26 ciclos: 1 de \texttt{S\_PSTART},
+24 de rondas y 1 de espera hasta ver \texttt{done}. Durante la permutación \texttt{in\_ready=0} y \texttt{out\_valid=0}.
+
+\subsection{Exprimido}
+
+En \texttt{S\_SQUEEZE}, un multiplexor sobre \texttt{lane\_idx} (lanes 0 a 20, el máximo rate) selecciona
+\texttt{cur\_lane} desde \texttt{state\_out}. Si quedan menos de 8 bytes (\texttt{out\_left < 8}) se ponen a 0 los bytes sobrantes.
+\texttt{out\_last} se activa cuando \texttt{out\_left <= 8} (y no es modo sin límite). Con \texttt{out\_ready}, cada palabra
+entregada resta 8 a \texttt{out\_left} y avanza \texttt{lane\_idx}; al agotar el rate se aplica otra permutación y se reanuda
+desde el lane 0 (Alg.~\ref{alg:sponge}, líneas 8 a 10). Una salida que ocupa exactamente un rate no provoca permutación extra.
+En SHA3-256 y SHA3-512 la salida (32 y 64 bytes) cabe en un solo rate, así que nunca se exprime una segunda vez.
+
+\paragraph{Modo sin límite y \texttt{abort}.} Con \texttt{out\_len=0xFFFFFFFF} (solo SHAKE) \texttt{out\_left} no decrece y
+\texttt{out\_last} no se activa: el módulo entrega palabras indefinidamente, permutando cada vez que agota el rate.
+Esto es posible porque la salida de un XOF es un prefijo de una cadena conceptualmente infinita \cite[§4 y Anexo~A.2]{fips202}:
+el valor de $d$ no cambia los bits producidos. Es la base de un muestreador con rechazo: se lanza el comando sin límite,
+se lee hasta completar el muestreo y se pulsa \texttt{abort}.
+
+\subsection{Latencia y rendimiento}
+Sea $r_B$ el rate en bytes, $n$ la longitud del mensaje y $d$ la de la salida, ambas en bytes. Con el \emph{handshake} siempre listo (\texttt{in\_valid} y \texttt{out\_ready} permanentes en 1), el número de permutaciones es
+\begin{equation}
+  N_{\mathrm{abs}}=\lfloor n/r_B\rfloor+1,\qquad N_{\mathrm{sq}}=\lceil d/r_B\rceil-1,
+\end{equation}
+y la latencia es aproximadamente
+\begin{equation}
+  T\;\approx\; 1+\lceil n/8\rceil+2+26\,(N_{\mathrm{abs}}+N_{\mathrm{sq}})+\lceil d/8\rceil
+  \quad\text{ciclos},
+\end{equation}
+
+El tiempo de ejecución está dominado por los $26\text{ ciclos}$ que toma cada permutación: mientras el núcleo procesa el estado interno, la recepción de nuevos datos queda suspendida (\texttt{in\_ready = 0}), ya que no se incorpora un doble búfer (\textit{double buffer}) para solapar la absorción del bloque siguiente con la permutación del bloque actual.
+
+\subsection{Síntesis y recursos inferidos}
+
+Con el fin de evaluar el costo en área y el desempeño temporal del módulo antes de su integración en la arquitectura completa de HQC-128, se realizó la síntesis e implementación aislada de \texttt{keccak\_sponge} en Intel Quartus Prime sobre el dispositivo FPGA Cyclone~IV~E (\texttt{EP4CE115F29C7}). Los resultados globales y su distribución jerárquica se resumen en la Tabla~\ref{tab:recursos_keccak}.
+
+\begin{table}[H]
+\centering
+\footnotesize
+\caption{Recursos lógicos y temporización inferidos para \texttt{keccak\_sponge} en Cyclone~IV~E}
+\label{tab:recursos_keccak}
+\begin{tabularx}{\textwidth}{l r r >{\raggedright\arraybackslash}X}
+\toprule
+Métrica / Submódulo & LUTs & Registros & Observación técnica \\
+\midrule
+Total \texttt{keccak\_sponge} & $6\,456$ & $1\,693$ & $6\,457$~LE totales ($6\%$ del dispositivo) \\
+\hspace{1em}Lógica propia del envoltorio & 1\,259 & 86 & Decodificación de comando, enmascaramiento y \textit{padding} \\
+\hspace{1em}Núcleo \texttt{keccak\_c} & 2\,279 & 1\,607 & Estado de 1\,600~bits, control de rondas y multiplexación \\
+\hspace{1em}Permutación \texttt{keccak\_p} & 2\,918 & 0 & Ejecución combinacional de una ronda por ciclo \\
+\hspace{2em}Función $\theta$ (\texttt{theta}) & 1\,905 & 0 & Difusión de paridad por columnas (65,3\,\% de la ronda) \\
+\hspace{2em}Función $\chi$ (\texttt{chi}) & 992 & 0 & Capa no lineal por filas (34,0\,\% de la ronda) \\
+\hspace{2em}Función $\iota$ (\texttt{iota}) & 21 & 0 & Inyección de constante de ronda (0,7\,\% de la ronda) \\
+\midrule
+\textbf{Memoria embebida (M9K)} & \multicolumn{2}{r}{0~bits (0\,\%)} & El estado interno se mapea íntegramente en registros \\
+\textbf{Multiplicadores embebidos} & \multicolumn{2}{r}{0 (0\,\%)} & Arquitectura basada exclusivamente en lógica booleana \\
+\textbf{Pines de E/S (síntesis aislada)} & \multicolumn{2}{r}{136 / 529 (26\,\%)} & Se absorben como interconexión interna en el diseño global \\
+\textbf{Frecuencia máxima ($F_{\max}$)} & \multicolumn{2}{r}{127,81~MHz} & Profundidad lógica máxima de 8~LUT (promedio: 4,99) \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Del reporte de compilación se desprenden cuatro aspectos relevantes para la integración del sistema:
+
+\begin{itemize}
+    \item \textbf{Bajo consumo de área y cero uso de bloques BRAM:} El módulo completo ocupa apenas el 6\,\% de los elementos lógicos disponibles en la FPGA (6\,457 de 114\,480~LE), dejando más del 90\,\% de los recursos libres para las unidades aritméticas y los decodificadores correctores de errores de HQC-128. Asimismo, el estado interno de 1\,600~bits de Keccak-$f[1600]$ se almacena directamente en 1\,600 de los 1\,607 registros dedicados de \texttt{keccak\_c}, lo que evita consumir bloques de memoria M9K requeridos por los vectores polinómicos del sistema.
+
+    \item \textbf{Distribución jerárquica de la lógica combinacional:} El núcleo \texttt{keccak\_c} concentra el 80,5\,\% de las funciones combinacionales (5\,197~LE), mientras que el envoltorio \texttt{keccak\_sponge} añade únicamente 1\,259~LE (19,5\,\%) y 86 registros para gestionar el protocolo de comandos, el conteo de bytes y el relleno \textit{pad10*1}. Dentro de la ronda combinacional (\texttt{keccak\_p}), el cómputo se reparte entre los pasos $\theta$ (1\,905~LE), $\chi$ (992~LE) e $\iota$ (21~LE), mientras que las etapas $\rho$ y $\pi$ no infieren elementos lógicos al resolverse mediante enrutamiento estático de señales.
+
+    \item \textbf{Desempeño temporal y profundidad lógica:} Al ejecutar una ronda completa por ciclo de reloj, el camino crítico presenta una profundidad máxima de 8 tablas de búsqueda (LUT) —con un promedio de 4,99 niveles— y un \textit{fan-out} máximo de 2\,252 en la señal de control \texttt{keccak\_c:gen\_core|running}. Esta estructura permite alcanzar una frecuencia máxima de operación de 127,81~MHz, superando con amplio margen el reloj base de 50~MHz de la tarjeta DE2-115.
+
+    \item \textbf{Pines de entrada/salida:} Los 136 pines reportados corresponden a los buses de 64~bits y señales de control expuestos durante la compilación aislada de la entidad; al instanciar el bloque dentro de la jerarquía superior de HQC-128, dichas líneas pasan a formar parte del enrutamiento interno de la FPGA.
+\end{itemize}

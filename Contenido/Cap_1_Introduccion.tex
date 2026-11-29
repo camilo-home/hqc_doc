@@ -1,2 +1,67 @@
-\chapter{Contexto y Motivación}
-asdasdasd
+\chapter{INTRODUCCIÓN}
+\section{CONTEXTUALIZACIÓN}
+La seguridad de las infraestructuras digitales modernas, las telecomunicaciones y el almacenamiento de datos sensibles dependen de esquemas criptográficos encargados de garantizar la confidencialidad, integridad y autenticidad de la información \cite{IBMQuantumSafe2024}. Durante décadas, algoritmos de clave pública como RSA y la criptografía de curva elíptica (ECC), junto con estándares simétricos como AES, han sustentado esta protección. Sin embargo, el avance acelerado de la computación cuántica compromete directamente los supuestos matemáticos de estos sistemas: mediante principios como la superposición y el entrelazamiento, el algoritmo de Shor permite factorizar enteros grandes y resolver el logaritmo discreto en tiempo polinomial, vulnerando por completo a RSA y ECC ante un computador cuántico criptográficamente relevante \cite{GidneyEkera2021}, mientras que el algoritmo de Grover reduce a la mitad la seguridad efectiva de AES, exigiendo el uso de claves de al menos $256\text{ bits}$ \cite{SinghSakk2024}. A esta amenaza futura se suma el riesgo inmediato de la estrategia \textit{Harvest Now, Decrypt Later} (HNDL), mediante la cual actores maliciosos interceptan y almacenan tráfico cifrado en el presente con el objetivo de descifrarlo una vez dispongan de capacidad de cómputo cuántico, exponiendo información crítica de sectores financieros, gubernamentales y de defensa \cite{Olutimehin2025FutureProofing}.
+
+Ante este escenario, la comunidad científica internacional y el Instituto Nacional de Estándares y Tecnología (NIST) de los Estados Unidos han impulsado el desarrollo y la estandarización de la criptografía post-cuántica (PQC), orientada a diseñar algoritmos resistentes tanto a ataques clásicos como cuánticos \cite{CISA2022PreparePQC}. Este proceso ha evaluado diversas familias matemáticas —incluyendo esquemas basados en retículos (\textit{lattices}), códigos correctores de errores y funciones \textit{hash}— con el propósito de reemplazar de manera segura y escalable los protocolos actuales de firma digital e intercambio de claves.
+
+Dentro de esta iniciativa, el algoritmo \textit{Hamming Quasi-Cyclic} (HQC) fue seleccionado por el NIST en marzo de 2025 tras su cuarta ronda de evaluación como el quinto sistema criptográfico en ser estandarizado dentro de la categoría de mecanismos de encapsulación de claves (KEM) \cite{NISTIR8545_2025, NIST2025SelectHQC}. HQC pertenece a la familia de criptografía basada en códigos y fundamenta su seguridad en la intratabilidad del problema de decodificación de síndromes en códigos cuasi-cíclicos (QCSD), para el cual no se conocen algoritmos cuánticos eficientes. Dado que su estructura matemática difiere sustancialmente de los esquemas basados en retículos que predominan en el estándar (como ML-KEM), HQC cumple un rol estratégico como alternativa de respaldo para evitar la dependencia de una única familia de problemas matemáticos \cite{NIST2025SelectHQC}. Posteriormente, en septiembre de 2025, el NIST formalizó su hoja de ruta bajo la designación FIPS 207 (HQC-KEM) \cite{NIST_FIPS207_Plan}, incorporando optimizaciones en las etapas de encapsulación y decapsulación y ajustes en los parámetros del cuerpo finito en las revisiones de su especificación técnica (2025--2026) en el camino hacia la publicación definitiva del estándar proyectada para 2027 \cite{HQCspec2025}.
+
+\section{ANTECEDENTES}
+En este apartado se presentan trabajos que proponen avances en la implementación del algoritmo de encapsulación de clave Hamming Quasi-Cyclic (HQC), con el objetivo de optimizar su ejecución en hardware y hacerlo viable para sistemas embebidos, FPGA y otros entornos de computación segura.
+
+\subsection{Antecedentes nacionales y regionales}
+En el ámbito nacional, las investigaciones sobre criptografía postcuántica se encuentran en una etapa inicial de adopción y se han enfocado principalmente en despliegues en software y aplicaciones de red centradas en esquemas basados en retículos. Entre ellas destacan la evaluación de los algoritmos Kyber y Dilithium sobre dispositivos de \textit{Edge Computing} para el aseguramiento de conexiones TCP en la Universidad Nacional de Colombia \cite{EscobarArchila2025}, así como la integración del estándar de firma digital ML-DSA en plataformas de certificación académica basadas en \textit{blockchain} en la Universidad Libre \cite{Avila2026}.
+
+A nivel regional, en la Facultad de Ingeniería de la Universidad del Valle se registran avances recientes en el diseño digital de primitivas criptográficas en lenguaje VHDL sobre dispositivos FPGA, incluyendo la implementación del estándar de criptografía liviana Ascon-128 sobre Cyclone V \cite{MinaDelgado2025} y el desarrollo de un acelerador en hardware para la Transformada Teórico-Numérica (NTT) del esquema postcuántico CRYSTALS-Kyber sobre la plataforma Cyclone IV EP4CE115F29C7N \cite{RojasDiaz2025}. No obstante, estos desarrollos se concentran en primitivas simétricas o en bloques aritméticos aislados de esquemas basados en retículos, evidenciando la ausencia de arquitecturas RTL completas para mecanismos de encapsulamiento de claves basados en códigos correctores de errores como HQC en el contexto nacional. Esta ausencia de implementaciones en hardware reconfigurable o en procesadores dedicados de HQC le abre las puertas a una oportunidad relevante para contribuir al desarrollo local en el área de criptografía postcuántica y su implementación en hardware.
+
+\subsection{Antecedentes internacionales}
+Entre el contenido investigado referente al anteproyecto en cuestión, resultaron relevantes cuatro documentos en los que se proponen distintas arquitecturas de hardware eficientes para HQC. La búsqueda se enfocó en trabajos publicados a partir del año 2020, considerando el reciente proceso de estandarización del NIST y la evolución acelerada de las técnicas de diseño RTL.
+
+“\textit{A High Efficiency Hardware Design for the Post-Quantum KEM HQC}” \cite{Wang2024HighEfficiency}. Presentan un diseño a nivel de transferencia de registro (RTL) altamente optimizado del algoritmo HQC KEM, plenamente compatible con la versión de especificación publicada en abril de 2023. Su propuesta mejora el rendimiento de los módulos más costosos —multiplicadores polinómicos y decodificadores Reed-Solomon/Muller, logrando aceleraciones de hasta 10.6× y reducciones importantes en el producto área-tiempo en comparación con las implementaciones previas en FPGA Artix-7.
+
+“\textit{An Efficient Hardware Design for Fast Implementation of HQC}” \cite{Li2023EfficientHQC}. En este documento se propone una arquitectura de hardware que reduce significativamente la latencia en operaciones clave como la multiplicación polinómica y el decodificado. Emplean un decodificador Reed-Solomon basado en el algoritmo ePIBM y un decodificador Reed-Muller optimizado con FHT, obteniendo mejoras del 25\% en el área‑tiempo y logrando una decapsulación en solo 0.38ms.
+
+“\textit{LTE: Lightweight and Time-Efficient Hardware Encoder for Post-Quantum Scheme HQC}” \cite{Tu2024LightweightEncoder}. En este trabajo se introduce una arquitectura ligera y eficiente en tiempo para el codificador de HQC. Su enfoque se centra en optimizar el flujo de datos entre los codificadores Reed-Solomon y Reed-Muller, así como en simplificar los multiplicadores en campos de Galois. Su implementación FPGA logra una reducción de hasta 35.2\% en el área‑tiempo (ADP) para los tres niveles de seguridad HQC: 128, 192 y 256.
+
+Finalmente, “\textit{An Efficient and Unified RTL Accelerator Design for HQC-128, HQC-192, and HQC-256}” \cite{Tu2023UnifiedRTL}, presenta un diseño unificado y flexible para HQC que soporta dinámicamente los tres niveles de seguridad del estándar (HQC-128, HQC-192 y HQC-256), mediante un solo acelerador RTL configurable en tiempo de ejecución. Este diseño ofrece mejoras significativas en tiempo de ejecución, hasta 3× respecto a implementaciones especializadas, y logra reducir el uso de LUTs y FFs mediante la reutilización inteligente de componentes como los codificadores y decodificadores RS/RM, todo esto sin comprometer la compatibilidad con la especificación oficial del algoritmo.
+
+Estos antecedentes validan que HQC no solo es robusto desde el punto de vista criptográfico, sino también eficiente y viable para ser implementado en hardware reconfigurable. Así, brindan una base sólida que respalda el desarrollo del criptoprocesador especializado en el mecanismo HQC con altos niveles de rendimiento y seguridad propuesto en esta tesis.
+
+
+\section{PLANTEAMIENTO DEL PROBLEMA}
+La adopción efectiva de HQC en escenarios reales de comunicaciones seguras, sistemas embebidos, dispositivos IoT e infraestructura de red exige superar severas restricciones de latencia, área y consumo energético. Las implementaciones puramente en software sobre procesadores de propósito general suelen resultar insuficientes para satisfacer estos requisitos operativos, lo que convierte el diseño de aceleradores dedicados en hardware en un paso indispensable para validar la viabilidad práctica del algoritmo.
+
+En este contexto, el presente proyecto propone el desarrollo y evaluación de una arquitectura en hardware para el esquema HQC, alineada con las especificaciones vigentes del NIST. El diseño se implementa a nivel de transferencia de registros (RTL) en VHDL, utilizando herramientas de síntesis y análisis como Quartus Prime sobre una plataforma FPGA Cyclone IV (DE2--115) para su validación funcional y caracterización de desempeño. De manera complementaria, este trabajo aborda de forma sistemática la traducción de las estructuras algebraicas y operaciones críticas de HQC hacia bloques digitales concretos, aportando una arquitectura reproducible y una referencia técnica para el despliegue de soluciones criptográficas post-cuánticas en hardware.
+
+Dado que la adopción de HQC en sistemas reales dependerá en gran medida de su viabilidad en entornos de hardware se plantea la siguiente pregunta problematizadora:
+
+¿Cómo desarrollar una implementación eficiente en hardware del algoritmo HQC que optimice el rendimiento en términos de velocidad, uso de recursos y consumo de potencia, superando las limitaciones de implementaciones previas basadas en síntesis de alto nivel (HLS)?
+
+Para responder esta pregunta, este trabajo se centrará en la implementación en hardware de HQC, obedeciendo a su especificación del 22 de agosto de 2025 \cite{HQC}, con el objetivo de analizar su desempeño y explorar posibles optimizaciones para su implementación en sistemas embebidos y redes de transmisión de datos de alta seguridad.
+
+\section{JUSTIFICACIÓN}
+Este proyecto se justifica por la necesidad urgente de desarrollar algoritmos de seguridad eficientes frente al avance de la computación cuántica. La reciente estandarización de HQC por parte del NIST refuerza su relevancia como algoritmo de respaldo en la futura infraestructura criptográfica global. Sin embargo, incluir este algoritmo en entornos reales requiere primero verificaciones de implementación en hardware, principalmente en dispositivos de bajo consumo y sistemas embebidos donde el software no es viable.
+
+En la actualidad, la mayoria de las investigaciones sobre HQC están centradas en contextos internacionales, sin que se evidencien desarrollos aplicados en el ámbito nacional, particularmente en arquitecturas digitales reconfigurables como FPGA. Este vacío representa una oportunidad estratégica para fortalecer las capacidades de la región en ciberseguridad postcuántica dado que este proyecto aborda un tema de frontera. Su impacto no solo radica en la generación de conocimiento técnico local, sino también en sentar bases para futuras aplicaciones en dispositivos de red, IoT, defensa y otros sectores que requieren seguridad resistente a las amenazas cuánticas que están por venir.
+
+\section{OBJETIVOS}
+\noindent\textbf{Objetivo general}
+
+Desarrollar una implementación en hardware del algoritmo de encriptación postcuántica HQC, siguiendo las especificaciones de NIST, buscando optimizar su rendimiento en velocidad, uso de recursos y consumo de potencia.
+
+\noindent\textbf{Objetivos específicos}
+\begin{enumerate}[leftmargin=1.5em, topsep=0pt, itemsep=0.4\baselineskip]
+    \item Implementar una versión funcional del algoritmo HQC en alto nivel utilizando Python, que facilite comprensión de las principales operaciones.
+
+    \item Diseñar los bloques funcionales del algoritmo de encriptación HQC.
+
+    \item Desarrollar la arquitectura hardware del algoritmo HQC utilizando VHDL, teniendo en cuenta consumo de recursos, velocidad, y consumo de potencia.
+
+    \item Realizar una evaluación comparativa del desempeño con otras implementaciones hardware reportadas, verificando tiempos de ejecución, consumo de recursos y consumo de potencia
+\end{enumerate}
+
+\section{CONTRIBUCIONES DE ESTA TESIS}
+PENDIENTE
+
+\section{ORGANIZACIÓN DE ESTA TESIS}
+PENDIENTE
