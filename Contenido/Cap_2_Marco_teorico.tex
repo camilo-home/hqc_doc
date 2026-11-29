@@ -204,7 +204,7 @@ La familia SHA-3 se fundamenta en la construcción $\text{SPONGE}[f, \text{pad},
     \item \textbf{Capacidad ($c$):} Bits internos aislados que no se combinan con la entrada ni se exponen en la salida; establece el margen de seguridad criptográfica, equivalente a $c/2$ bits frente a colisiones y preimagen.
 \end{itemize}
 
-Antes de procesar el mensaje $M$, se concatena un sufijo de separación de dominio que corresponde a \texttt{01} para SHA-3 o \texttt{1111} para SHAKE como se menciono en la Tabla \ref{tab:modos_sha3}, seguido del relleno multi-tasa $\text{pad}10^*1$, dividiendo el resultado en bloques $P_i$ de $r$ bits. La función opera en dos fases:
+Antes de procesar el mensaje $M$, se concatena un sufijo de separación de dominio que corresponde a \texttt{01} para SHA-3 o \texttt{1111} para SHAKE como se menciono en la Tabla \ref{tab:modos_sha3}, seguido del relleno multi-tasa $\text{pad}10^*1$,\label{multi-tasa} dividiendo el resultado en bloques $P_i$ de $r$ bits. La función opera en dos fases:
 
 \begin{enumerate}
     \item \textbf{Absorción (\emph{Absorbing}):} Cada bloque $P_i$ se combina mediante XOR con los primeros $r$ bits del estado y se aplica la permutación $f$:
