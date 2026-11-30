@@ -105,7 +105,7 @@ El genérico \texttt{BIG\_ENDIAN\_WORDS} es una utilidad extra que cuando se fij
 \subsubsection{Datapath}
 La Figura~\ref{fig:jerarquia_keccak_sponge} muestra la organización jerárquica de los submódulos internos y las señales externas de la entidad \texttt{keccak\_sponge}.
 
-\begin{figure}[htbp]
+\begin{figure}[H]
 \centering
 \resizebox{\textwidth}{!}{%
 \begin{tikzpicture}[
@@ -213,7 +213,7 @@ Antes de invocar una permutación, el estado origen guarda en el registro \textt
 \label{tab:fsm_keccak}
 \begin{tabularx}{\textwidth}{l >{\raggedright\arraybackslash}X >{\raggedright\arraybackslash}X}
 \toprule
-\textbf{Estado} & \textbf{Acción en el estado} & \textbf{Siguiente estado} \\
+\textbf{Estado} & \textbf{Acción en el estado} & \textbf{Próximo estado} \\
 \midrule
 \texttt{S\_CMD}     & \texttt{in\_ready=1}; con \texttt{in\_valid}: \texttt{clear}, carga de modo, longitudes y configuración. & \texttt{msg\_len=0} $\to$ \texttt{S\_PAD1}; si no $\to$ \texttt{S\_ABSORB}. \\
 \texttt{S\_ABSORB}  & \texttt{in\_ready=1}; con \texttt{in\_valid}: XOR de la palabra (enmascarada si es parcial) en el carril \texttt{lane\_idx}. & Palabra completa y bloque lleno $\to$ \texttt{S\_PSTART} (\texttt{ret=S\_ABSORB}, o \texttt{S\_PAD1} si \texttt{bytes\_left=8}); última palabra completa sin llenar bloque o palabra parcial $\to$ \texttt{S\_PAD1}. \\

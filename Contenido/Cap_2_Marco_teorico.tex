@@ -312,7 +312,7 @@ En los casos de un candidato exitoso la posición $p$ sera igual a $u$ mod $n$.
 
 Dado que este muestreo realiza tanto rechazo por sesgo modular como rechazo por colisión (posición repetida), es totalmente probabilístico en su consumo de palabras y tiempo de ejecución ya que el número de iteraciones depende de cuántas candidatos sean descartados.
 
-\subsection{Muestreo por reducción modular directa}
+\subsection{Muestreo por reducción modular directa}\label{marco_mod}
 Genera un vector binario disperso $v \in \mathcal{R}_{\omega_r = \omega_e}$ realizando un número fijo y determinista de extracciones del flujo XOF y con peso de Hamming exactamente igual a $\omega_r = \omega_e$. Se basa en una variante en tiempo constante del algoritmo de Fisher-Yates parcial.
 
 En lugar de descartar candidatos y repetir iteraciones, extrae exactamente $\omega_r = \omega_e$ palabras de 32 bits. En cada paso $i$, calcula la posición candidata aplicando directamente una reducción modular sobre el tamaño del subintervalo restante $(n - i)$ de la siguiente manera:

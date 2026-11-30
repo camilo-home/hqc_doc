@@ -3,6 +3,7 @@ Esta sección describe la implementación en VHDL de los muestreadores de vector
 
 \begin{table}[H]
 \centering
+\footnotesize
 \caption{Módulos descritos en este capítulo.}\label{tab:modulos}
 \begin{tabularx}{\linewidth}{@{}l >{\raggedright\arraybackslash}X >{\raggedright\arraybackslash}X@{}}
 \toprule
@@ -56,7 +57,7 @@ Se\~nal & Sentido & Bits & Descripción \\
 
 Una palabra se transfiere en el flanco de reloj en que \texttt{valid}$=$\texttt{ready}$=\texttt{'1'}$. Ninguna de las partes puede retirar la se\~nal antes de la transferencia en los m\'odulos que mantienen \texttt{ready} a nivel alto mientras esperan el estado \texttt{S\_RUN} o \texttt{S\_GET}.
 
-\paragraph{Orden de bytes configurable}El generic \texttt{SHAKE\_BYTE\_SWAP} (por defecto \texttt{false}) intercambia los bytes de cada palabra de entrada cuando el sponge entrega el byte 0 en los bits $[63:56]$. Se aplica una sola vez en la entrada, de modo que el resto del módulo siempre supone el orden \textit{byte 0 en $[7:0]$}. En \texttt{sample\_vect} no existe este generic dado que este muestreo no es de posiciones sino de un vector completo, por lo tanto, el sponge debe entregar la convención indicada.
+\paragraph{Orden de bytes configurable}El genérico \texttt{SHAKE\_BYTE\_SWAP} (por defecto \texttt{false}) intercambia los bytes de cada palabra de entrada cuando el sponge entrega el byte 0 en los bits $[63:56]$. Se aplica una sola vez en la entrada, de modo que el resto del módulo siempre supone el orden \textit{byte 0 en $[7:0]$}. En \texttt{sample\_vect} no existe este genérico dado que este muestreo no es de posiciones sino de un vector completo, por lo tanto, el sponge debe entregar la convención indicada.
 
 \paragraph{Gearbox (adaptador de ancho de palabra)}Dado que el módulo XOF entrega palabras de 64~bits por cada transferencia válida mientras que los algoritmos de muestreo de soporte requieren candidatos de 24~bits (muestreo por rechazo) y 32~bits (muestreo de tiempo constante), cada bloque incorpora un adaptador de ancho de palabra (\textit{gearbox}) en su interfaz de entrada. Este componente serializa las palabras de 64~bits hacia el ancho interno correspondiente, manteniendo la alineación exacta de bytes con la referencia y controlando la señal \texttt{din\_ready} para solicitar una nueva palabra únicamente cuando se agotan los bits almacenados, esta utilidad se ampliara mas adelante en sus módulos correspondientes.
 
@@ -66,10 +67,10 @@ Este bloque es el encargado de guardar vectores densos de distribución uniforme
 \begin{table}[H]
 \centering
 \footnotesize
-\caption{Generics de \texttt{sample\_vect}.}\label{tab:g-vect}
+\caption{Genéricos de \texttt{sample\_vect}.}\label{tab:g-vect}
 \begin{tabular}{l l r l}
 \toprule
-Generic & Tipo & Defecto & Restricción \\
+Genérico & Tipo & Defecto & Restricción \\
 \midrule
 \texttt{N} & integer & 17669 & longitud del vector en bits \\
 \texttt{N\_SZ} & integer & 2209 & debe valer $\lceil N/8\rceil$ \\
@@ -107,6 +108,7 @@ Los estados que componen la unidad de control se detallan en la Tabla~\ref{tab:f
 
 \begin{table}[H]
 \centering
+\footnotesize
 \caption{Estados de \texttt{sample\_vect}.}\label{tab:fsm-vect}
 \begin{tabular}{l l >{\RaggedRight\arraybackslash}p{18em} p{10em}}
 \toprule
@@ -161,6 +163,7 @@ La Tabla~\ref{tab:t-vect} detalla el desglose temporal de ejecución del módulo
 
 \begin{table}[H]
 \centering
+\footnotesize
 \caption{Temporización de \texttt{sample\_vect} sin frenado del XOF.}\label{tab:t-vect}
 \begin{tabularx}{\linewidth}{@{}r >{\raggedright\arraybackslash}X@{}}
 \toprule
@@ -269,10 +272,10 @@ El módulo genera el soporte de vectores binarios dispersos de peso de Hamming f
 \begin{table}[H]
 \centering
 \footnotesize
-\caption{Generics de \texttt{samplefxwtrej}.}\label{tab:g-rej}
+\caption{Genéricos de \texttt{samplefxwtrej}.}\label{tab:g-rej}
 \begin{tabular}{l l r >{\raggedright\arraybackslash}l}
 \toprule
-Generic & Tipo & Defecto & Restricción \\
+Genérico & Tipo & Defecto & Restricción \\
 \midrule
 \texttt{N} & integer & 17669 & $N<2^{15}$ (posiciones de 15 bits) \\
 \texttt{N\_32} & integer & 243079 & debe valer $\lfloor2^{32}/N\rfloor$ y ser $<2^{18}$ (se usa \texttt{to\_unsigned(N\_32,18)}) \\
@@ -288,7 +291,7 @@ Generic & Tipo & Defecto & Restricción \\
 \caption{Puertos de \texttt{samplefxwtrej}.}\label{tab:p-rej}
 \begin{tabularx}{\linewidth}{@{}l l r >{\raggedright\arraybackslash}X@{}}
 \toprule
-Puerto & Sentido & Bits & Descripci\'on \\
+Puerto & Sentido & Bits & Descripción \\
 \midrule
 \texttt{clk}, \texttt{rst}, \texttt{start} & in & 1 & reloj, reset síncrono y pulso de inicio \\
 \texttt{shake\_din} & in & 64 & interfaz con el XOF \\
@@ -306,7 +309,7 @@ Puerto & Sentido & Bits & Descripci\'on \\
 
 La operación interna del bloque se rige por tres constantes derivadas: el umbral de rechazo \texttt{N\_REJ}~$= 16\,767\,881$, obtenido mediante $(2^{24}/N)\cdot N$; el número de palabras de 64~bits por lote \texttt{NWB}~$= 25$, dado por $(3\,WT+7)/8$; y la cantidad de candidatos de 24~bits por lote \texttt{NC}~$= 66$.
 
-\subsection{Adaptador de ancho 3:8 (64 a 24 bits)}
+\subsubsection{Adaptador de ancho 3:8 (64 a 24 bits)}
 
 Para desacoplar el bus de 64~bits del núcleo XOF de los candidatos de 24~bits requeridos por el muestreador por rechazo, el módulo implementa un adaptador de ancho de palabra basado en un registro acumulador \texttt{buf} de 80~bits (10~bytes) y un contador de ocupación \texttt{cnt} $\in [0, 10]$. Cuando hay menos de 3 bytes se carga una palabra desplazada $8\cdot\texttt{cnt}$ bits y se combina con OR; después se extraen 3 bytes y el búufer se desplaza 24 bits. El tamaño de 10 bytes se debe al peor caso: $\texttt{cnt}\le2$ antes de cargar y $2+8=10$ después.
 
@@ -376,3 +379,518 @@ Candidato & Carga previa & \texttt{cnt} antes & \texttt{cnt} despu\'es & Bytes u
 \bottomrule
 \end{tabular}
 \end{table}
+
+\subsubsection{Arquitectura interna}
+
+\paragraph{Datapath}
+La Figura~\ref{fig:jerarquia_samplefxwtrej} ilustra la arquitectura interna e interfaz externa de \texttt{samplefxwtrej}, destacando el flujo de datos desde el \emph{gearbox} hacia las etapas de filtrado, reducción modular, verificación en mapa de bits y registro de salida.
+
+\begin{figure}[H]
+\centering
+\resizebox{\textwidth}{!}{%
+\begin{tikzpicture}[
+    >=Stealth,
+    font=\footnotesize,
+    every node/.style={align=center},
+    box/.style={draw=black, thick, fill=white},
+    subbox/.style={draw=black, thick, dashed, fill=white},
+    stage/.style={draw=black, thick, fill=white, minimum width=1.50cm, minimum height=0.72cm, inner sep=2pt},
+    wire/.style={->, semithick, draw=black},
+    ext/.style={->, thick, draw=black}
+]
+
+    % =========================================================================
+    % 1. JERARQUÍA PRINCIPAL: samplefxwtrej
+    % =========================================================================
+    \draw[box] (0, 0) rectangle (12.8, 7.1);
+    \node[anchor=north west] at (0.15, 6.95) {\textbf{\texttt{samplefxwtrej}}};
+
+    % =========================================================================
+    % 2. CONTROL Y CONTADORES (FILA SUPERIOR)
+    % =========================================================================
+    \draw[box] (0.55, 4.95) rectangle (3.45, 6.10);
+    \node at (2.00, 5.525) {\textbf{FSM}};
+
+    \draw[box] (4.75, 4.95) rectangle (8.85, 6.10);
+    \node at (6.80, 5.525) {\textbf{Contadores}\\\texttt{i}, \texttt{bw}, \texttt{bc}};
+
+    % =========================================================================
+    % 3. RUTA DE DATOS PRINCIPAL (FILA MEDIA)
+    % =========================================================================
+    % Submódulo: Gearbox 64 -> 24
+    \draw[subbox] (0.55, 2.55) rectangle (3.45, 4.35);
+    \node[anchor=north west] at (0.68, 4.24) {\textbf{Gearbox 64$:$24}};
+    \draw[box] (0.80, 2.75) rectangle (3.20, 3.75);
+    \node at (2.00, 3.25) {\texttt{buf [79:0]}\\\textit{big-endian}};
+
+    % Submódulo: Filtro y Reducción Barrett
+    \draw[subbox] (4.75, 2.55) rectangle (8.85, 4.35);
+    \node[anchor=north west] at (4.88, 4.24) {\textbf{Filtro y Reducción}};
+    \node[stage] (chk) at (5.70, 3.25) {Umbral\\$u_{24}\cdot N_{32}$};
+    \node[stage] (red) at (7.85, 3.25) {Reducción\\$\bmod\,n$};
+    \draw[wire] (chk.east) -- (red.west);
+
+    % Submódulo: Registros de escritura a position_mem
+    \draw[box] (9.95, 2.55) rectangle (12.25, 4.35);
+    \node at (11.10, 3.45) {\textbf{Reg. Salida}\\\texttt{wr\_en}\\\texttt{wr\_data}};
+
+    % =========================================================================
+    % 4. SUBMÓDULO: BITMAP DE COLISIONES (FILA INFERIOR)
+    % =========================================================================
+    \draw[subbox, yscale=1.1] (4.75, 0.27) rectangle (8.85, 1.82);
+    \node[anchor=north west] at (4.88, 1.89) {\textbf{Bitmap} ($n \times 1$~b)};
+    \node[stage, minimum width=1.45cm, minimum height=0.68cm] (bmmux) at (5.70, 0.9) {Mux Dir.\\\texttt{posn}/\texttt{rd}};
+    \node[stage, minimum width=1.55cm, minimum height=0.68cm] (bmram) at (7.85, 0.9) {RAM\\Bitmap};
+    \draw[wire] (bmmux.east) -- (bmram.west);
+
+    % =========================================================================
+    % 5. CONEXIONES INTERNAS (SOLO FLUJO DIRECTO ENTRE BLOQUES)
+    % =========================================================================
+    \draw[<->, semithick] (3.45, 5.525) -- (4.75, 5.525);
+    \draw[wire] (3.45, 3.25) -- node[above, font=\footnotesize] {\texttt{u24}\\\texttt{[23:0]}} (4.75, 3.25);
+    \draw[wire] (8.85, 3.25) -- node[above, font=\footnotesize] {\texttt{posn}\\\texttt{ [14:0]}} (9.95, 3.25);
+    \draw[wire] (6.20, 2.55) -- node[left, font=\scriptsize] {\texttt{posn}} (6.20, 2.00);
+    \draw[wire] (7.40, 2.00) -- node[right, font=\scriptsize] {\texttt{bm\_dout}} (7.40, 2.55);
+
+    % =========================================================================
+    % 6. SEÑALES EXTERNAS
+    % =========================================================================
+    % Entradas (izquierda)
+    \draw[ext] (-2.1, 6.00) -- node[above, font=\scriptsize] {\texttt{clk}} (0, 6.00);
+    \draw[ext] (-2.1, 5.525) -- node[above, font=\scriptsize] {\texttt{rst}} (0, 5.525);
+    \draw[ext] (-2.1, 5.05) -- node[above, font=\scriptsize] {\texttt{start}} (0, 5.05);
+    \draw[ext] (-2.1, 4.55) -- node[above, font=\scriptsize] {\texttt{shake\_valid}} (0, 4.55);
+    \draw[ext] (-2.5, 3.25) -- node[above, font=\scriptsize] {\texttt{shake\_din [63:0]}} (0, 3.25);
+    \draw[ext] (-2.3, 1.05) -- node[above, font=\scriptsize] {\texttt{rd\_data [14:0]}} (0, 1.05);
+
+    % Salidas (derecha)
+    \draw[ext] (12.8, 6.05) -- node[above, font=\scriptsize] {\texttt{shake\_ready}} (15.0, 6.05);
+    \draw[ext] (12.8, 5.55) -- node[above, font=\scriptsize] {\texttt{sample\_done}} (15.0, 5.55);
+    \draw[ext] (12.8, 5.05) -- node[above, font=\scriptsize] {\texttt{wr\_addr [6:0]}} (15.0, 5.05);
+    \draw[ext] (12.8, 4.55) -- node[above, font=\scriptsize] {\texttt{rd\_addr [6:0]}} (15.0, 4.55);
+    \draw[ext] (12.8, 3.70) -- node[above, font=\scriptsize] {\texttt{wr\_en}} (15.0, 3.70);
+    \draw[ext] (12.8, 3.00) -- node[above, font=\scriptsize] {\texttt{wr\_data [14:0]}} (15.0, 3.00);
+\end{tikzpicture}%
+}
+\caption{Jerarquía interna e interfaz externa de \texttt{samplefxwtrej}}
+\label{fig:jerarquia_samplefxwtrej}
+\vspace{4pt}
+\raggedright\footnotesize Fuente: Elaboración propia.
+\end{figure}
+
+\paragraph{Maquina de estados}
+La unidad de control de \texttt{samplefxwtrej} consta de trece estados síncronos que coordinan la extracción de candidatos en el \emph{gearbox}, la reducción modular, la consulta al mapa de bits y su borrado final. La Tabla~\ref{tab:fsm-rej} resume la función, las condiciones de transición y las acciones asociadas a cada estado.
+
+\begin{table}[H]
+\centering
+\footnotesize
+\caption{Estados de \texttt{samplefxwtrej}.}\label{tab:fsm-rej}
+\begin{tabular}{l >{\raggedright\arraybackslash}p{22em} >{\raggedright\arraybackslash}p{16em}}
+\toprule
+Estado & Acción en el estado & Próximo estado \\
+\midrule
+\texttt{IDLE} & si \texttt{start}: $i,\mathit{cnt},\mathit{bw},\mathit{bc}\gets0$; $\mathit{buf}\gets0$ & \texttt{S\_GET} \\
+\texttt{S\_GET} & si $\mathit{cnt}\ge3$ nada; si no y \texttt{shake\_valid}, carga una palabra & \texttt{S\_TAKE} si $\mathit{cnt}\ge3$ \\
+\texttt{S\_TAKE} & $u24\gets$ 3 bytes; $\mathit{buf}\gg24$; $\mathit{cnt}-3$; $\mathit{bc}+1$ & \texttt{S\_CHK} \\
+\texttt{S\_CHK} & $\mathit{mult}\gets u24\cdot N_{32}$; compara con \texttt{N\_REJ} & \texttt{S\_RED} si $u24<N_{rej}$; si no \texttt{S\_NEXT} \\
+\texttt{S\_RED} & $r\gets u24-q\cdot N$ (16 b), $q=\mathit{mult}[41{:}32]$ & \texttt{S\_FIX} \\
+\texttt{S\_FIX} & $\mathit{posn}\gets(r\ge N)\,?\,r-N:r$ & \texttt{S\_BMRD} \\
+\texttt{S\_BMRD} & \texttt{bm\_addr}$=\mathit{posn}$ (lanza la lectura) & \texttt{S\_BMCHK} \\
+\texttt{S\_BMCHK} & si \texttt{bm\_dout}$=0$: marca el bit, escribe \texttt{pos\_mem[i]}, $i\gets i+1$; si es duplicada, nada & \texttt{S\_DRAIN} si se acepta la \'ultima ($i=WT-1$); si no \texttt{S\_NEXT} \\
+\texttt{S\_NEXT} & si $\mathit{bc}=NC$: reinicia \texttt{buf}, \texttt{cnt}, \texttt{bw}, \texttt{bc} (descarta los 2 bytes de relleno) & \texttt{S\_GET} \\
+\texttt{S\_DRAIN} & descarta palabras del XOF hasta $\mathit{bw}=NWB$ & \texttt{CLEAN} con $i\gets WT-1$ \\
+\texttt{CLEAN} & \texttt{cl\_v}$\gets1$; $i\gets i-1$ & \texttt{CLEAN\_END} cuando $i=0$ \\
+\texttt{CLEAN\_END} & \texttt{cl\_v}$\gets0$ & \texttt{DONE} \\
+\texttt{DONE} & \texttt{sample\_done}$\gets1$ & \texttt{IDLE} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+De forma complementaria, la Figura~\ref{fig:fsm_samplefxwtrej} muestra el diagrama de estados, destacando los lazos de captura, las rutas de rechazo o colisión hacia \texttt{S\_NEXT} y la fase final de drenaje y limpieza. Se omiten los lazos de espera sin avance y las actualizaciones internas de \textit{buf}, ya que el \textit{gearbox} no tiene efecto sobre la lógica de captura de posiciones, ademas de contadores y escritura en memoria ya que \texttt{cl\_v} = 1 durante \texttt{CLEAN}.
+
+\begin{figure}[H]
+\centering
+\resizebox{0.75\textwidth}{!}{%
+\begin{tikzpicture}[
+    ->,
+    >=Stealth,
+    every state/.style={thick, fill=gray!8, minimum size=1.65cm, inner sep=2pt, font=\ttfamily\footnotesize},
+    every edge/.style={draw, thick},
+    lbl/.style={font=\footnotesize, align=center, fill=white, inner sep=1.5pt, rounded corners=1pt}
+]
+    % --- Fila 1: inicio y extracción en gearbox ---
+    \node[state, initial above, initial text={rst}] (idle) at (0, 0)    {IDLE};
+    \node[state]                                     (get)  at (4.6, 0)  {S\_GET};
+    \node[state]                                     (take) at (9.6, 0)  {S\_TAKE};
+    \node[state]                                     (chk)  at (14.6, 0) {S\_CHK};
+
+    % --- Corredor intermedio: avance de lote ---
+    \node[state] (next) at (4.6, -2.3) {S\_NEXT};
+
+    % --- Fila 2: reducción Barrett y verificación en bitmap (derecha a izquierda) ---
+    \node[state] (red)   at (14.6, -4.6) {S\_RED};
+    \node[state] (fix)   at (10.2, -4.6) {S\_FIX};
+    \node[state] (bmrd)  at (5.8, -4.6)  {S\_BMRD};
+    \node[state] (bmchk) at (1.0, -4.6)  {S\_BMCHK};
+
+    % --- Fila 3: drenaje de lote, limpieza de bitmap y cierre ---
+    \node[state] (drain)    at (1.0, -7.5)  {S\_DRAIN};
+    \node[state] (clean)    at (5.8, -7.5)  {CLEAN};
+    \node[state] (cleanend) at (10.2, -7.5) {CLEAN\_END};
+    \node[state] (done)     at (14.6, -7.5) {DONE};
+
+    % --- Transiciones Fila 1 ---
+    \path (idle) edge node[above=3pt, lbl] {\texttt{start}=1} (get)
+          (get)  edge[loop above] node[above=2pt, lbl] {$\mathit{cnt}<3 \land \texttt{shake\_valid}=1$} (get)
+          (get)  edge node[above=3pt, lbl] {$\mathit{cnt} \ge 3$} (take)
+          (take) edge node[above=3pt, lbl] {1 ciclo} (chk);
+
+    % --- Transiciones hacia y desde S_NEXT ---
+    \path (chk)   edge[bend left=11] node[above, sloped, lbl, pos=0.47, fill=none] {$u_{24} \ge N_{\mathrm{rej}}$} (next)
+          (bmchk) edge node[lbl, pos=1.37, below=31pt, fill=none] {\texttt{bm\_dout}=1 $\lor$ $i < \omega-1$} (next)
+          (next)  edge node[left=3pt, lbl] {1 ciclo} (get);
+
+    % --- Transiciones Fila 2 (aceptación y bitmap) ---
+    \path (chk)  edge node[left=3pt, lbl] {$u_{24} < N_{\mathrm{rej}}$} (red)
+          (red)  edge node[below=3pt, lbl] {1 ciclo} (fix)
+          (fix)  edge node[below=3pt, lbl] {1 ciclo} (bmrd)
+          (bmrd) edge node[below=3pt, lbl] {1 ciclo} (bmchk);
+
+    % --- Transiciones Fila 3 (drenaje y limpieza) ---
+    \path (bmchk)    edge node[right=3pt, lbl] {\texttt{bm\_dout}=0\\$\land\; i=\omega-1$} (drain)
+          (drain)    edge[loop below] node[below=2pt, lbl] {$\mathit{bw} < \mathit{NWB}$\\$\land\; \texttt{shake\_valid}=1$} (drain)
+          (drain)    edge node[above=3pt, lbl] {$\mathit{bw} = \mathit{NWB}$} (clean)
+          (clean)    edge[loop below] node[below=2pt, lbl] {$i > 0$} (clean)
+          (clean)    edge node[above=3pt, lbl] {$i = 0$} (cleanend)
+          (cleanend) edge node[above=3pt, lbl] {1 ciclo} (done);
+
+    % --- Retorno perimetral limpio DONE -> IDLE ---
+    \draw[->, thick, rounded corners=8pt]
+        (done.south) -- (14.6, -10.5) -- (-1.4, -10.5) -- (-1.4, 0) -- (idle.west);
+    \node[lbl] at (10, -10.1) {1 ciclo (\texttt{sample\_done}=1)};
+\end{tikzpicture}%
+}
+\caption{Diagrama de estados de la unidad de control de \texttt{samplefxwtrej}.}
+\label{fig:fsm_samplefxwtrej}
+\vspace{4pt}
+\raggedright\footnotesize Fuente: Elaboración propia.
+\end{figure}
+
+\paragraph{Reducción de Barrett}
+Una vez que un candidato $u_{24}$ supera la prueba de umbral ($u_{24} < N_{\mathrm{rej}}$), el módulo debe proyectarlo al rango válido de índices $[0, n-1]$ mediante la operación
+\begin{equation}
+    \mathit{posn} = u_{24} \text{ mod } n
+\end{equation}
+Si bien en VHDL el operador \texttt{mod} de \texttt{numeric\_std} es sintetizable para un divisor constante, su uso directo (\texttt{u24 mod n}) con $n = 17\,669$ infiere una red combinacional de restadores en cascada que consume una gran cantidad de celdas lógicas y aumenta la ruta critica al evaluarse en un solo ciclo. Para optimizar este cálculo se emplea la \textit{reducción de Barrett}, que sustituye la división por el producto con la constante predefinida $N_{32} = \lfloor 2^{32}/n \rfloor = 243\,079$, un desplazamiento lógico y una corrección final mediante resta condicional. Este producto se infiere sobre los bloques DSP dedicados de la FPGA y divide el proceso en tres estados registrados (\texttt{S\_CHK}, \texttt{S\_RED} y \texttt{S\_FIX}), lo que maximiza la frecuencia de reloj y garantiza portabilidad completa en VHDL estándar.
+
+\begin{table}[H]
+\centering
+\footnotesize
+\caption{Reparto de la reducción de Barrett por estados.}
+\label{tab:barrett-hw}
+\begin{tabular}{l >{\raggedright\arraybackslash}p{15em} l >{\raggedright\arraybackslash}p{20em}}
+\toprule
+Estado & Operación & Registro destino & Operador \\
+\midrule
+\texttt{S\_CHK} & $\mathit{mult}\gets u24\times N_{32}$; comparación $u24<N_{rej}$ & \texttt{mult} (42 b) & multiplicador $24\times18$ y comparador de 24 bits \\
+\texttt{S\_RED} & $r\gets u24-\mathit{mult}[41{:}32]\times N$ & \texttt{r} (16 b) & multiplicador $10\times15$ y restador de 16 bits \\
+\texttt{S\_FIX} & $\mathit{posn}\gets(r\ge N)\,?\,r-N:r$ & \texttt{posn} (15 b) & comparador y restador de 16 bits \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsubsection{Detección de colisiones}
+Dado que el soporte de los vectores dispersos en HQC exige exactamente $w$ posiciones distintas, cada candidato reducido debe verificarse contra los previamente aceptados. En lugar de realizar una búsqueda sobre \texttt{position\_mem}, cuyo costo seria enorme en ciclos, el módulo incorpora un mapa de bits \texttt{bm\_mem} de $n \times 1$~bit inferido mediante bloques M9K embebidos, ademas se usa la directiva \texttt{no\_rw\_check} que evita que el sintetizador inserte lógica adicional de \emph{bypass} para accesos simultáneos de lectura y escritura sobre la misma dirección, ya que la FSM garantiza que ambas operaciones ocurren en estados disjuntos
+
+\begin{table}[H]
+\centering
+\footnotesize
+\caption{Valores de las señales del bitmap durante la verificación de duplicados.}\label{tab:bm-ctl-rej}
+\begin{tabular}{l l r r}
+\toprule
+Estado & \texttt{bm\_addr} & \texttt{bm\_we} & \texttt{bm\_din} \\
+\midrule
+\texttt{S\_BMRD} (lectura) & \texttt{posn} & 0 & 0 \\
+\texttt{S\_BMCHK}, bit libre (marcar) & \texttt{posn} & 1 & 1 \\
+\texttt{S\_BMCHK}, bit ocupado (duplicada) & \texttt{posn} & 0 & 1 \\
+\texttt{CLEAN}/\texttt{CLEAN\_END} con \texttt{cl\_v=1} (limpiar) & \texttt{rd\_data} & 1 & 0 \\
+Resto & \texttt{rd\_data} & 0 & 0 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\paragraph{Consulta y marca}La lectura del bitmap es síncrona, asi que toma dos ciclos: en \texttt{S\_BMRD} se presenta la dirección y al final del ciclo \texttt{bm\_dout} captura el bit, en \texttt{S\_BMCHK} se decide y si el bit era 0, se escribe 1 en la misma dirección. Luego de confirmar que el bit aun no había sido marcado, le da la instrucción a la memoria de posiciones para escribir la posición calculada en ese ciclo.
+
+\paragraph{Limpieza}Al terminar de muestrear las \texttt{WT} posiciones, la FSM para al estado \texttt{CLEAN} donde se limpia el bitmap leyendo las posiciones desde \texttt{position\_mem}.
+
+\subsubsection{Temporización y recursos}
+PENDIENTE
+\begin{table}[H]
+\centering
+\footnotesize
+\caption{Latencia de \texttt{samplefxwtrej} sin frenado del XOF (estimaci\'on).}\label{tab:t-rej}
+\begin{tabularx}{\linewidth}{@{}l r >{\raggedright\arraybackslash}X@{}}
+\toprule
+Fase & Ciclos & C\'alculo \\
+\midrule
+Candidato aceptado & 8 & \texttt{GET, TAKE, CHK, RED, FIX, BMRD, BMCHK, NEXT} \\
+Candidato rechazado & 4 & \texttt{GET, TAKE, CHK, NEXT} \\
+Candidato duplicado & 8 & igual que el aceptado \\
+Carga de palabras & $+1$ por palabra & 25 por lote \\
+Limpieza & 68 & $66+2$ (\texttt{CLEAN}$\times66$ y \texttt{CLEAN\_END}, m\'as \texttt{DONE}) \\
+Total t\'ipico ($\approx66$ aceptados) & $\approx620$ & $66\cdot8+25+68$ \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Módulo \texttt{samplefxwtmod}}
+Este bloque, al igual que el descrito anteriormente, muestrea vectores densos de distribución uniforme y longitud fija en una memoria dedicada, sin embargo, utiliza candidatos de 32 bit y su algoritmo de muestreo opera en tiempo constante, ya que justa las colisiones en un número fijo de ciclos.
+
+\begin{table}[H]
+\footnotesize
+\centering
+\caption{Genéricos de \texttt{samplefxwtmod}.}\label{tab:g-mod}
+\begin{tabular}{l l r >{\raggedright\arraybackslash}l}
+\toprule
+Genérico & Tipo & Defecto & Restricción \\
+\midrule
+\texttt{N} & integer & 17669 & $N<2^{15}$; \texttt{m\_cnt} y \texttt{s1\_m} son de 15 bits \\
+\texttt{WT} & integer & 75 & $\le127$ (dirección de 7 bits de \texttt{position\_mem}) \\
+\texttt{SHAKE\_BYTE\_SWAP} & boolean & false & \texttt{true} si el XOF entrega el byte 0 en $[63:56]$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+La interfaz de puertos de \texttt{samplefxwtmod} es exactamente igual a la descrita para \texttt{samplefxwtrej} en la Tabla~\ref{tab:p-rej}: XOF de 64 bits con valid/ready, escritura registrada y lectura de \texttt{position\_mem}, y pulso \texttt{sample\_done}.
+
+La constante que controla la ingesta de palabras en este módulo es \texttt{NW = (WT + 1) / 2 = 38}, que indica el número de palabras de 64 bits que pide al XOF por cada muestreo.
+
+\subsubsection{Adaptador de ancho 1:2 (64 a 32 bits)}
+Dado que el ancho de entrada del XOF (64~bits) esta vez si es un múltiplo exacto de los candidatos requeridos por el algoritmo (32~bits), la adaptación de ancho de palabra en \texttt{samplefxwtmod} se resuelve mediante un registro retenedor \texttt{word} de 64~bits acompañado de dos banderas de control de un bit: \texttt{word\_v}, validez del dato almacenado y \texttt{half}, selector de mitad inferior o superior.
+
+El registro \texttt{word} guarda una palabra y se consume en dos mitades en \textit{little-endian}, es decir que se consume la baja primero. Las ecuaciones de control son:
+
+\begin{table}[H]
+\centering
+\footnotesize
+\caption{Significado de las señales del \emph{gearbox}.}\label{tab:gb-mod}
+\begin{tabular}{l >{\raggedright\arraybackslash}p{35em}}
+\toprule
+Señal & Condición \\
+\midrule
+\texttt{consume} & hay palabra válida y todavía faltan enteros por emitir \\
+\texttt{will\_free} & este ciclo se emite la \'ultima mitad de la palabra: la mitad alta, o el \'ultimo entero ($\mathit{idx}=WT-1$, que es la mitad baja de la palabra 37) \\
+\texttt{ready\_i} & se puede aceptar una palabra: el registro est\'a vac\'io o se vaciar\'a en este mismo ciclo \\
+\bottomrule
+\end{tabular}
+\end{table}
+Con \texttt{will\_free} en \texttt{ready\_i}, la palabra siguiente entra en el mismo flanco en que sale la anterior, lo que sostiene \emph{un entero de 32 bits por ciclo}.
+
+La Figura~\ref{fig:gearbox-periodo-mod} ilustra esta correspondencia directa entre palabras de entrada y candidatos extraídos, donde el período de alineación se reduce a una única palabra de 64~bits ($\mathrm{mcm}(4,8) = 8$~bytes) sin cruces de frontera.
+
+\begin{figure}[H]
+\centering
+\resizebox{\textwidth}{!}{%
+\begin{tikzpicture}[
+    >=Stealth,
+    font=\footnotesize,
+    wbox/.style={draw, thick, minimum width=7.6cm, minimum height=0.72cm, align=center, fill=gray!8},
+    cbox/.style={draw, thick, minimum width=3.8cm, minimum height=0.72cm, align=center, fill=white}
+]
+    % --- Etiquetas laterales ---
+    \node[anchor=east, align=right] at (-0.25, 1.0) {\textbf{Entrada XOF}\\($8$~bytes / palabra)};
+    \node[anchor=east, align=right] at (-0.25, 0.0) {\textbf{Candidatos}\\($4$~bytes / cand.)};
+
+    % --- Fila superior: 2 palabras consecutivas de 8 bytes (7.6 cm c/u) ---
+    \node[wbox] at (3.8,  1.0) {Palabra $w_0$ ($8$~bytes: \texttt{[63:0]})};
+    \node[wbox] at (11.4, 1.0) {Palabra $w_1$ ($8$~bytes: \texttt{[63:0]})};
+
+    % --- Fila inferior: 4 candidatos de 4 bytes (3.8 cm c/u) ---
+    \node[cbox] at (1.9,  0.0) {$c_0$ (\texttt{half=0}, \texttt{[31:0]})};
+    \node[cbox] at (5.7,  0.0) {$c_1$ (\texttt{half=1}, \texttt{[63:32]})};
+    \node[cbox] at (9.5,  0.0) {$c_2$ (\texttt{half=0}, \texttt{[31:0]})};
+    \node[cbox] at (13.3, 0.0) {$c_3$ (\texttt{half=1}, \texttt{[63:32]})};
+
+    % --- Guía discontinua en la frontera exacta entre palabras (8 B) ---
+    \draw[dashed, thick, gray!80] (7.6, 1.45) -- (7.6, -0.48);
+
+    % --- Cota inferior del período completo (8 bytes) ---
+    \draw[thick] (0.0, -0.58) -- (0.0, -0.72) -- (7.6, -0.72) -- (7.6, -0.58);
+    \node[font=\footnotesize] at (3.8, -1.02) {Período de alineación: $\mathrm{mcm}(4,8) = 8$~bytes ($64$~bits)};
+    \node[font=\footnotesize, text=black!75] at (11.4, -0.82) {Patrón idéntico en cada palabra};
+\end{tikzpicture}%
+}
+\caption{Alineación periódica de $\mathrm{mcm}(4,8) = 8$~bytes entre palabras de entrada de 64~bits y candidatos de 32~bits en \texttt{samplefxwtmod} (ningún candidato cruza frontera de palabra).}
+\label{fig:gearbox-periodo-mod}
+\end{figure}
+
+Como $WT=75$ es impar, la palabra 37 solo aporta su mitad baja; \texttt{will\_free} se activa por $\mathit{idx}=WT-1$ y la mitad alta (los 4 bytes de relleno) se descarta sin pedir ninguna palabra m\'as, de modo que se consumen exactamente 38.
+
+\subsubsection{Arquitectura interna}
+\paragraph{Datapath}La Figura~\ref{fig:jerarquia_samplefxwtmod} ilustra la arquitectura interna e interfaz externa de \texttt{samplefxwtmod}, destacando el flujo por partes de la fase~1, la selección de escritura entre fases y la realimentación con el mapa de bits durante la resolución de colisiones.
+
+\begin{figure}[H]
+\centering
+\resizebox{\textwidth}{!}{%
+\begin{tikzpicture}[
+    >=Stealth,
+    font=\footnotesize,
+    every node/.style={align=center},
+    box/.style={draw=black, thick, fill=white},
+    subbox/.style={draw=black, thick, dashed, fill=white},
+    stage/.style={draw=black, thick, fill=white, minimum width=1.50cm, minimum height=0.72cm, inner sep=2pt},
+    wire/.style={->, semithick, draw=black},
+    ext/.style={->, thick, draw=black}
+]
+
+    % =========================================================================
+    % 1. JERARQUÍA PRINCIPAL: samplefxwtmod
+    % =========================================================================
+    \draw[box] (0, 0) rectangle (12.8, 7.1);
+    \node[anchor=north west] at (0.15, 6.95) {\textbf{\texttt{samplefxwtmod}}};
+
+    % =========================================================================
+    % 2. CONTROL Y CONTADORES (FILA SUPERIOR)
+    % =========================================================================
+    \draw[box] (0.55, 4.95) rectangle (3.45, 6.10);
+    \node at (2.00, 5.525) {\textbf{FSM}};
+
+    \draw[box] (4.75, 4.95) rectangle (8.85, 6.10);
+    \node at (6.80, 5.525) {\textbf{Contadores}\\\texttt{idx}, \texttt{widx}, \texttt{wcnt}, \texttt{m\_cnt}, \texttt{k}};
+
+    % =========================================================================
+    % 3. RUTA DE DATOS PRINCIPAL (FILA MEDIA)
+    % =========================================================================
+    % Submódulo: Gearbox 64 -> 32
+    \draw[subbox] (0.55, 2.55) rectangle (3.45, 4.35);
+    \node[anchor=north west] at (0.68, 4.24) {\textbf{Gearbox 64:32}};
+    \draw[box] (0.80, 2.75) rectangle (3.20, 3.75);
+    \node at (2.00, 3.25) {\texttt{word [63:0]}\\\texttt{half}, \texttt{word\_v}};
+
+    % Submódulo: Pipeline Fase 1 (s1 -> s2)
+    \draw[subbox] (4.75, 2.55) rectangle (8.85, 4.35);
+    \node[anchor=north west] at (4.88, 4.24) {\textbf{Pipeline Fase 1}};
+    \node[stage] (s1) at (5.70, 3.25) {Etapa \texttt{s1}};
+    \node[stage] (s2) at (7.85, 3.25) {Etapa \texttt{s2}};
+    \draw[wire] (s1.east) -- (s2.west);
+
+    % Submódulo: Selección P1/P2 y Registros de salida
+    \draw[box] (9.95, 2.55) rectangle (12.55, 4.35);
+    \node[node font=\scriptsize] at (11.25, 3.45) {\textbf{Sel.}\\\textbf{Reg. Salida}\\\texttt{P1 / P2}\\\texttt{wr\_en}, \texttt{wr\_data}};
+
+    % =========================================================================
+    % 4. SUBMÓDULO: BITMAP DE COLISIONES (FILA INFERIOR)
+    % =========================================================================
+    \draw[subbox] (4.25, 0.3) rectangle (8.85, 2.00);
+    \node[anchor=north west] at (4.88, 1.89) {\textbf{Bitmap} ($N \times 1$~b)};
+    \node[stage, minimum width=1.45cm, minimum height=0.68cm] (bmmux) at (5.70, 0.9) {Mux Dir.\\\texttt{cur}/\texttt{pos}/\texttt{rd}};
+    \node[stage, minimum width=1.55cm, minimum height=0.68cm] (bmram) at (7.85, 0.9) {RAM\\Bitmap};
+    \draw[wire] (bmmux.east) -- (bmram.west);
+
+    % =========================================================================
+    % 5. CONEXIONES INTERNAS (FLUJO DIRECTO SIN CRUCES)
+    % =========================================================================
+    \draw[<->, semithick] (3.45, 5.525) -- (4.75, 5.525);
+    \draw[wire] (3.45, 3.25) -- node[above, font=\scriptsize] {\texttt{u32} \\\texttt{[31:0]}} (4.75, 3.25);
+    \draw[wire] (8.85, 3.25) -- node[above, font=\scriptsize, pos=0.55] {\texttt{pos\_p1}} (9.95, 3.25);
+
+    % Realimentación Fase 2 (sin cruces)
+    \draw[wire] (10.55, 2.55) -- (10.55, 1.50) -- node[above, font=\scriptsize] {\texttt{final\_pos}} (8.85, 1.50);
+    \draw[wire] (8.85, 0.90) -- node[below, font=\scriptsize] {\texttt{bm\_dout}} (11.65, 0.90) -- (11.65, 2.55);
+
+    % =========================================================================
+    % 6. SEÑALES EXTERNAS
+    % =========================================================================
+    % Entradas (izquierda)
+    \draw[ext] (-2.1, 6.00) -- node[above, font=\scriptsize] {\texttt{clk}} (0, 6.00);
+    \draw[ext] (-2.1, 5.525) -- node[above, font=\scriptsize] {\texttt{rst}} (0, 5.525);
+    \draw[ext] (-2.1, 5.05) -- node[above, font=\scriptsize] {\texttt{start}} (0, 5.05);
+    \draw[ext] (-2.1, 4.55) -- node[above, font=\scriptsize] {\texttt{shake\_valid}} (0, 4.55);
+    \draw[ext] (-2.4, 3.25) -- node[above, font=\scriptsize] {\texttt{shake\_din [63:0]}} (0, 3.25);
+    \draw[ext] (-2.3, 1.05) -- node[above, font=\scriptsize] {\texttt{rd\_data [14:0]}} (0, 1.05);
+
+    % Salidas (derecha)
+    \draw[ext] (12.8, 6.05) -- node[above, font=\scriptsize] {\texttt{shake\_ready}} (15.0, 6.05);
+    \draw[ext] (12.8, 5.55) -- node[above, font=\scriptsize] {\texttt{sample\_done}} (15.0, 5.55);
+    \draw[ext] (12.8, 5.05) -- node[above, font=\scriptsize] {\texttt{wr\_addr [6:0]}} (15.0, 5.05);
+    \draw[ext] (12.8, 4.55) -- node[above, font=\scriptsize] {\texttt{rd\_addr [6:0]}} (15.0, 4.55);
+    \draw[ext] (12.8, 3.70) -- node[above, font=\scriptsize] {\texttt{wr\_en}} (15.0, 3.70);
+    \draw[ext] (12.8, 3.00) -- node[above, font=\scriptsize] {\texttt{wr\_data [14:0]}} (15.0, 3.00);
+\end{tikzpicture}
+}
+\caption{Jerarquía interna e interfaz externa de \texttt{samplefxwtmod}}
+\label{fig:jerarquia_samplefxwtmod}
+\vspace{4pt}
+\raggedright\footnotesize Fuente: Elaboración propia.
+\end{figure}
+
+\paragraph{Maquina de estados}La unidad de control de \texttt{samplefxwtmod} esta conformada por ocho estados síncronos y su flujo completo de operación se divide en tres fases: la fase~1 gestiona la captura continua de valores candidatos a posición del vector soporte, la fase~2 realiza la resolución secuencial de colisiones y en la fase~3 concluye con el borrado del mapa de bits. La Tabla~\ref{tab:fsm-mod} resume la acciones ejecutadas en cada estado y las condiciones de transición al siguiente.
+
+\begin{table}[H]
+\centering
+\footnotesize
+\caption{Estados de \texttt{samplefxwtmod}.}\label{tab:fsm-mod}
+\begin{tabular}{l >{\raggedright\arraybackslash}p{22em} >{\raggedright\arraybackslash}p{16em}}
+\toprule
+Estado & Acción en el estado & Próximo estado \\
+\midrule
+\texttt{IDLE} & si \texttt{start}: $\mathit{idx},\mathit{widx},\mathit{wcnt}\gets0$; $\mathit{word\_v},\mathit{half}\gets0$; $m\_cnt\gets N$ & \texttt{P1} \\
+\texttt{P1} & envía $\mathit{word}[\mathit{half}]$ al \emph{pipeline} ($\mathit{idx}+1$, $m\_cnt-1$) y carga palabras del XOF & \texttt{P2\_RD} cuando $\mathit{wcnt}=WT$ (con $k\gets WT-1$) \\
+\texttt{P2\_RD} & lanza la lectura de \texttt{pos\_mem[k]} & \texttt{P2\_BM} \\
+\texttt{P2\_BM} & $\mathit{cur}\gets\texttt{rd\_data}$ y consulta \texttt{bm[cur]} & \texttt{P2\_DEC} \\
+\texttt{P2\_DEC} & $\mathit{pos}\gets(\texttt{bm\_dout}=1)\,?\,k:\mathit{cur}$; actualiza \texttt{pos\_mem[k]} y marca \texttt{bm[pos]}$\gets1$ & \texttt{CLEAN} si $k=0$ (con $k\gets WT-1$); si no \texttt{P2\_RD} con $k\gets k-1$ \\
+\texttt{CLEAN} & \texttt{cl\_v}$\gets1$; $k\gets k-1$ & \texttt{CLEAN\_END} cuando $k=0$ \\
+\texttt{CLEAN\_END} & \texttt{cl\_v}$\gets0$ & \texttt{DONE} \\
+\texttt{DONE} & \texttt{sample\_done}$\gets1$ & \texttt{IDLE} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+De forma complementaria, la Figura~\ref{fig:fsm_samplefxwtmod} presenta el diagrama de estados, destacando el lazo de muestreo en \texttt{P1}, el ciclo de verificación y ajuste sobre el mapa de bits durante \texttt{P2\_RD} y \texttt{P2\_DEC} y la secuencia final de limpieza. Se omiten los lazos de espera sin avance y las asignaciones internas del proceso del adaptador de ancho y limpieza de memoria \texttt{cl\_v} = 1 durante \texttt{CLEAN}).
+
+\begin{figure}[H]
+\centering
+\resizebox{\textwidth}{!}{%
+\begin{tikzpicture}[
+    ->,
+    >=Stealth,
+    every state/.style={thick, fill=gray!8, minimum size=1.70cm, inner sep=2pt, font=\ttfamily\footnotesize},
+    every edge/.style={draw, thick},
+    lbl/.style={font=\footnotesize, align=center, fill=white, inner sep=1.5pt, rounded corners=1pt}
+]
+    % --- Fila 1: inicio, muestreo P1 y lectura de colisiones P2 ---
+    \node[state, initial above, initial text={rst}] (idle) at (0, 0)    {IDLE};
+    \node[state]                                     (p1)   at (4.8, 0)  {P1};
+    \node[state]                                     (p2rd) at (9.8, 0)  {P2\_RD};
+    \node[state]                                     (p2bm) at (14.8, 0) {P2\_BM};
+
+    % --- Fila 2: resolución P2, limpieza de bitmap y cierre ---
+    \node[state] (p2dec)    at (14.8, -3.8) {P2\_DEC};
+    \node[state] (clean)    at (9.8, -3.8)  {CLEAN};
+    \node[state] (cleanend) at (4.8, -3.8)  {CLEAN\_END};
+    \node[state] (done)     at (0, -3.8)    {DONE};
+
+    % --- Transiciones Fila 1 ---
+    \path (idle) edge node[above=3pt, lbl] {\texttt{start}=1} (p1)
+          (p1)   edge[loop above] node[above=2pt, lbl] {$\mathit{wcnt} < \omega$} (p1)
+          (p1)   edge node[above=3pt, lbl] {$\mathit{wcnt} = \omega$} (p2rd)
+          (p2rd) edge node[above=3pt, lbl] {1 ciclo} (p2bm);
+
+    % --- Transiciones Fase 2 (bucle de ajuste de colisiones) ---
+    \path (p2bm)  edge node[right=3pt, lbl] {1 ciclo} (p2dec)
+          (p2dec) edge node[above, sloped, lbl, pos=0.5] {$k > 0$} (p2rd)
+          (p2dec) edge node[below=3pt, lbl] {$k = 0$} (clean);
+
+    % --- Transiciones Fila 2 (limpieza y finalización) ---
+    \path (clean)    edge[loop below] node[below=2pt, lbl] {$k > 0$} (clean)
+          (clean)    edge node[below=3pt, lbl] {$k = 0$} (cleanend)
+          (cleanend) edge node[below=3pt, lbl] {1 ciclo} (done)
+          (done)     edge node[left=3pt, lbl] {1 ciclo\\(\texttt{sample\_done}=1)} (idle);
+\end{tikzpicture}%
+}
+\caption{Diagrama de estados de la unidad de control de \texttt{samplefxwtmod}.}
+\label{fig:fsm_samplefxwtmod}
+\vspace{4pt}
+\raggedright\footnotesize Fuente: Elaboración propia.
+\end{figure}
+\subsubsection{Detección de colisiones}
