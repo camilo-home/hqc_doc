@@ -1,15 +1,26 @@
-\section{Muestreadores de vectores}
-Esta sección describe la implementación en VHDL de los muestreadores de vectores utilizados por HQC.
-Para cada módulo se presentan: interfaz (genéricos y puertos), constantes derivadas, FSM, ruta de
-datos, temporización, recursos y, de forma explícita, las decisiones de diseño y configuraciones de
-VHDL que hacen que el módulo funcione correctamente y se sintetice como se espera.
+\section{MUESTREADORES DE VECTORES}
+Esta sección describe la implementación en VHDL de los muestreadores de vectores utilizados por HQC. Para cada módulo se presentan: interfaz (genéricos y puertos), constantes derivadas, FSM, ruta de datos, temporización, recursos y, de forma explícita, las decisiones de diseño y configuraciones de VHDL que hacen que el módulo funcione correctamente y se sintetice como se espera.
+
+\begin{table}[H]
+\centering
+\caption{Módulos descritos en este capítulo.}\label{tab:modulos}
+\begin{tabularx}{\linewidth}{@{}l >{\raggedright\arraybackslash}X >{\raggedright\arraybackslash}X@{}}
+\toprule
+Entidad & Función & Interfaz principal \\
+\midrule
+\texttt{sample\_vect} & vector denso de $n$ bits & XOF 64 b $\to$ escritura de 64 b en \texttt{ram64\_sdp} \\
+\texttt{samplefxwtrej} & soporte de peso 66 (rechazo) & XOF 64 b $\to$ \texttt{position\_mem} (15 b) \\
+\texttt{samplefxwtmod} & soporte de peso 75 (modular) & XOF 64 b $\to$ \texttt{position\_mem} (15 b) \\
+\bottomrule
+\end{tabularx}
+\end{table}
 
 Los tres módulos de muestreo comparten un mismo esquema de interacción con el generador pseudoaleatorio (SHAKE256), así como reglas comunes de alineación de bits y su consumo. Con el propósito de evitar repeticiones en la descripción particular de cada unidad, a continuación se establecen los criterios transversales que rigen su funcionamiento antes de abordar cada diseño por separado.
 
 \subsection{Características compartidas}
-Los tres muestreadores consumen bytes de un XOF (SHAKE256) inicializado con una semilla. Se modela como un flujo $B=b_0,b_1,b_2,\dots$ de bytes que se supone uniforme e independiente. La especificación es clara en usar una regla de consumo donde, independiente de la cantidad $\ell$ de bytes requeridos, se avance el flujo hasta el siguiente múltiplo de 8 bytes, sin embargo, por la construcción de la interfaz del modulo SHA-3, la lectura se realiza en palabras de 64 bits.
+\paragraph{Misma fuente de aletoriedad}Los módulos consumen bytes de un XOF (SHAKE256) inicializado con una semilla. Se modela como un flujo $B=b_0,b_1,b_2,\dots$ de bytes que se supone uniforme e independiente. La especificación es clara en usar una regla de consumo donde, independiente de la cantidad $\ell$ de bytes requeridos, se avance el flujo hasta el siguiente múltiplo de 8 bytes, sin embargo, por la construcción de la interfaz del modulo SHA-3, la lectura se realiza en palabras de 64 bits.
 
-\noindent\textbf{definición. }(Consumo alineado). Una lectura de $\ell$ bytes consume $8\lceil \ell/8\rceil$ bytes del flujo. Los $8\lceil \ell/8\rceil-\ell$ bytes de relleno se descartan.
+\paragraph{definición}(Consumo alineado). Una lectura de $\ell$ bytes consume $8\lceil \ell/8\rceil$ bytes del flujo. Los $8\lceil \ell/8\rceil-\ell$ bytes de relleno se descartan.
 
 \begin{table}[H]
 \centering
@@ -25,7 +36,9 @@ Módulo & Bytes útiles & Palabras de 64 b & Relleno & Variabilidad \\
 \bottomrule
 \end{tabular}
 \end{table}
-Con el propósito de estandarizar el acoplamiento con el generador pseudoaleatorio, los tres muestreadores implementan exactamente la misma interfaz de entrada desde el bloque XOF, lo que permite conectarlos a una única instancia compartida de SHAKE256 mediante un esquema uniforme de control y multiplexación sin requerir lógica de adaptación adicional.
+
+\paragraph{Interfaz de ingesta homogenea}Con el propósito de estandarizar el acoplamiento con el generador pseudoaleatorio, los tres muestreadores implementan exactamente la misma interfaz de entrada desde el bloque XOF, lo que permite conectarlos a una única instancia compartida de SHAKE256 mediante un esquema uniforme de control y multiplexación sin requerir lógica de adaptación adicional.
+
 \begin{table}[htbp]
 \centering
 \footnotesize
@@ -34,61 +47,332 @@ Con el propósito de estandarizar el acoplamiento con el generador pseudoaleator
 \toprule
 Se\~nal & Sentido & Bits & Descripción \\
 \midrule
-\sig{din} / \sig{shake_din} & Entrada & 64 & palabra del flujo; byte 0 en los bits $[7:0]$ \\
-\sig{din_valid} / \sig{shake_valid} & Entrada & 1 & el XOF tiene una palabra disponible \\
-\sig{din_ready} / \sig{shake_ready} & Salida & 1 & el muestreador acepta una palabra \\
+\texttt{din} / \texttt{shake\_din} & Entrada & 64 & palabra del flujo; byte 0 en los bits $[7:0]$ \\
+\texttt{din\_valid} / \texttt{shake\_valid} & Entrada & 1 & el XOF tiene una palabra disponible \\
+\texttt{din\_ready} / \texttt{shake\_ready} & Salida & 1 & el muestreador acepta una palabra \\
 \bottomrule
 \end{tabular}
 \end{table}
-\noindent\textbf{Regla de transferencia. } Una palabra se transfiere en el flanco de reloj en que \sig{valid}$=$\sig{ready}$=\texttt{'1'}$. Ninguna de las partes puede retirar la se\~nal antes de la transferencia en los m\'odulos que mantienen \sig{ready} a nivel alto mientras esperan el estado \texttt{S\_RUN} o \texttt{S\_GET}.
 
+Una palabra se transfiere en el flanco de reloj en que \texttt{valid}$=$\texttt{ready}$=\texttt{'1'}$. Ninguna de las partes puede retirar la se\~nal antes de la transferencia en los m\'odulos que mantienen \texttt{ready} a nivel alto mientras esperan el estado \texttt{S\_RUN} o \texttt{S\_GET}.
 
-\subsection{Módulo \sig{sample\_vect}}
-Este bloque es el encargado de muestrear vectores densos de distribución uniforme y longitud fija, ademas de controlar el almacenamiento de dicho vector en una memoria dedicada.
-\begin{table}[htbp]
+\paragraph{Orden de bytes configurable}El generic \texttt{SHAKE\_BYTE\_SWAP} (por defecto \texttt{false}) intercambia los bytes de cada palabra de entrada cuando el sponge entrega el byte 0 en los bits $[63:56]$. Se aplica una sola vez en la entrada, de modo que el resto del módulo siempre supone el orden \textit{byte 0 en $[7:0]$}. En \texttt{sample\_vect} no existe este generic dado que este muestreo no es de posiciones sino de un vector completo, por lo tanto, el sponge debe entregar la convención indicada.
+
+\paragraph{Gearbox (adaptador de ancho de palabra)}Dado que el módulo XOF entrega palabras de 64~bits por cada transferencia válida mientras que los algoritmos de muestreo de soporte requieren candidatos de 24~bits (muestreo por rechazo) y 32~bits (muestreo de tiempo constante), cada bloque incorpora un adaptador de ancho de palabra (\textit{gearbox}) en su interfaz de entrada. Este componente serializa las palabras de 64~bits hacia el ancho interno correspondiente, manteniendo la alineación exacta de bytes con la referencia y controlando la señal \texttt{din\_ready} para solicitar una nueva palabra únicamente cuando se agotan los bits almacenados, esta utilidad se ampliara mas adelante en sus módulos correspondientes.
+
+\subsection{Módulo \texttt{sample\_vect}}
+Este bloque es el encargado de guardar vectores densos de distribución uniforme y longitud fija en una memoria dedicada, este módulo controla la lectura desde el XOF, la escritura en dicha memoria y el enmascarado de los bytes sobrantes de la ultima palabra para que el vector tenga el tamaño exacto de $n = 16\,669$ bits sin necesidad de incluir lógica de truncamiento la memoria. Su interfaz y puertos genéricos son los siguientes:
+
+\begin{table}[H]
 \centering
+\footnotesize
 \caption{Generics de \texttt{sample\_vect}.}\label{tab:g-vect}
 \begin{tabular}{l l r l}
 \toprule
 Generic & Tipo & Defecto & Restricción \\
 \midrule
-\sig{N} & integer & 17669 & longitud del vector en bits \\
-\sig{N_SZ} & integer & 2209 & debe valer $\lceil N/8\rceil$ \\
-\sig{ADDR_W} & integer & 9 & $2^{\texttt{ADDR\_W}}\ge\lceil N_{SZ}/8\rceil=277$ \\
+\texttt{N} & integer & 17669 & longitud del vector en bits \\
+\texttt{N\_SZ} & integer & 2209 & debe valer $\lceil N/8\rceil$ \\
+\texttt{ADDR\_W} & integer & 9 & $2^{\texttt{ADDR\_W}}\ge\lceil N_{SZ}/8\rceil=277$ \\
 \bottomrule
 \end{tabular}
 \end{table}
 
-\begin{table}[htbp]
+\begin{table}[H]
 \centering
+\footnotesize
 \caption{Puertos de \texttt{sample\_vect}.}\label{tab:p-vect}
 \begin{tabular}{l l r l}
 \toprule
-Puerto & Sentido & Bits & Descripci\'on \\
+Puerto & Sentido & Bits & Descripción \\
 \midrule
-\sig{clk}, \sig{rst} & in & 1 & reloj y reset s\'incrono \\
-\sig{start} & in & 1 & pulso de inicio \\
-\sig{din}, \sig{din_valid}, \sig{din_ready} & in/in/out & 64/1/1 & interfaz con el XOF \\
-\sig{wr_en} & out & 1 & escritura en la BRAM (registrada) \\
-\sig{wr_addr} & out & 9 & direcci\'on de palabra, 0 a 276 (registrada) \\
-\sig{wr_data} & out & 64 & palabra enmascarada (registrada) \\
-\sig{sample_done} & out & 1 & pulso de fin; la BRAM ya est\'a completa \\
+\texttt{clk}, \texttt{rst} & in & 1 & reloj y reset s\'incrono \\
+\texttt{start} & in & 1 & pulso de inicio \\
+\texttt{din} & in & 64 & interfaz con el XOF \\
+\texttt{din\_valid} & in & 1 & interfaz con el XOF \\
+\texttt{din\_ready} & out & 1 & interfaz con el XOF \\
+\texttt{wr\_en} & out & 1 & escritura en la BRAM (registrada) \\
+\texttt{wr\_addr} & out & 9 & dirección de palabra, 0 a 276 (registrada) \\
+\texttt{wr\_data} & out & 64 & palabra enmascarada (registrada) \\
+\texttt{sample\_done} & out & 1 & pulso de fin; la BRAM ya está completa \\
 \bottomrule
 \end{tabular}
 \end{table}
 
-\subsubsection{FSM}
+\subsubsection{Arquitectura interna}
+Dado que \texttt{sample\_vect} es un módulo de interfaz orientado al control secuencial de lectura y escritura, su ruta de datos se limita a tres elementos básicos: el contador de palabras $k$, la red combinacional de enmascaramiento \texttt{mask64} y los registros de salida hacia memoria (\texttt{wr\_en\_r}, \texttt{wr\_addr\_r} y \texttt{wr\_data\_r}). Por esta razón, no se presenta un diagrama de bloques exclusivo para el \textit{datapath} a fin de evitar redundancia visual, dado que su operación queda completamente determinada por el esquema de máscara y la especificación de la FSM.
+
+\paragraph{Máquina de estados}
+Los estados que componen la unidad de control se detallan en la Tabla~\ref{tab:fsm-vect}. La FSM asigna por defecto \texttt{wr\_en\_r}~$= 0$ en cada ciclo para evitar escrituras erróneas en memoria y completa la captura del vector en $W + 2$ ciclos de reloj en ausencia de pausas en el flujo de entrada.
+
 \begin{table}[H]
 \centering
 \caption{Estados de \texttt{sample\_vect}.}\label{tab:fsm-vect}
-\begin{tabular}{l l l l}
+\begin{tabular}{l l >{\RaggedRight\arraybackslash}p{18em} p{10em}}
 \toprule
-Estado & Salidas & Acci\'on & Siguiente \\
+Estado & Salidas & Acción & Próximo estado \\
 \midrule
-\texttt{S\_IDLE} & \sig{din_ready=0} & si \sig{start}: $k\leftarrow0$ & \texttt{S\_RUN} \\
-\texttt{S\_RUN} & \sig{din_ready=1} & si \sig{din_valid}: \sig{wr_en_r<=1}, \sig{wr_addr_r<=k}, \sig{wr_data_r<=mask64(din,k)} & \texttt{S\_FLUSH} si $k=276$; si no $k\leftarrow k+1$ \\
-\texttt{S\_FLUSH} & -- & la \'ultima escritura se produce en este ciclo & \texttt{S\_DONE} \\
-\texttt{S\_DONE} & \sig{sample_done=1} & pulso de un ciclo & \texttt{S\_IDLE} \\
+\texttt{S\_IDLE} & \texttt{din\_ready=0} & si \texttt{start}: $k\leftarrow0$ & \texttt{S\_RUN} \\
+\texttt{S\_RUN} & \texttt{din\_ready=1} & si \texttt{din\_valid}: \texttt{wr\_en\_r <= 1}, \texttt{wr\_addr\_r <= k}, \texttt{wr\_data\_r <= mask64(din,k)} & \texttt{S\_FLUSH} si $k=276$; si no $k\leftarrow k+1$ \\
+\texttt{S\_FLUSH} & Nulo & la \'ultima escritura se produce en este ciclo & \texttt{S\_DONE} \\
+\texttt{S\_DONE} & \texttt{sample\_done=1} & pulso de un ciclo & \texttt{S\_IDLE} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Por defecto \texttt{wr\_en\_r} = 0 en cada ciclo, \texttt{din\_ready} = 1 únicamente en \texttt{S\_RUN} y \texttt{sample\_done} = 1 en \texttt{S\_DONE}. La Figura~\ref{fig:fsm_sample_vect} ilustra el diagrama de estados de la unidad de control de \texttt{sample\_vect}.
+
+\begin{figure}[H]
+\centering
+\resizebox{\textwidth}{!}{%
+\begin{tikzpicture}[
+    ->,
+    >=Stealth,
+    every state/.style={thick, fill=gray!8, minimum size=1.55cm, font=\ttfamily\footnotesize},
+    every edge/.style={draw, thick},
+    lbl/.style={font=\footnotesize, align=center, fill=white, inner sep=1.5pt, rounded corners=1pt}
+]
+    % Fila principal de estados
+    \node[state, initial, initial text={rst}] (idle)  at (0,0)    {S\_IDLE};
+    \node[state]                              (run)   at (4.2,0)  {S\_RUN};
+    \node[state]                              (flush) at (10.6,0) {S\_FLUSH};
+    \node[state]                              (done)  at (14.2,0) {S\_DONE};
+
+    % Transiciones horizontales directas
+    \path (idle)  edge node[below=4pt, lbl] {\texttt{start}=1\\($k \gets 0$)} (run)
+          (run)   edge node[below=4pt, lbl] {\texttt{din\_valid}=1 $\land$ $k = W-1$\\(\texttt{wr\_en\_r}$\gets 1$, \texttt{wr\_addr\_r}$\gets k$,\\\texttt{wr\_data\_r}$\gets \mathrm{mask64}(\texttt{din},k)$)} (flush)
+          (flush) edge node[below=4pt, lbl] {1 ciclo} (done);
+
+    % Retorno superior a S_IDLE
+    \path (done) edge[bend right=44] node[above=2pt, lbl] {1 ciclo} (idle);
+
+    % Lazos de permanencia en estado
+    \path (idle) edge[loop below] node[below=2pt, lbl] {\texttt{start}=0} (idle)
+          (run)  edge[loop above] node[above=2pt, lbl] {\texttt{din\_valid}=0} (run)
+          (run)  edge[loop below] node[below=2pt, lbl] {\texttt{din\_valid}=1 $\land$ $k < W-1$\\(\texttt{wr\_en\_r}$\gets 1$, \texttt{wr\_addr\_r}$\gets k$,\\\texttt{wr\_data\_r}$\gets \mathrm{mask64}(\texttt{din},k)$, $k \gets k+1$)} (run);
+\end{tikzpicture}%
+}
+\caption{Diagrama de estados de la unidad de control de \texttt{sample\_vect}.}
+\label{fig:fsm_sample_vect}
+\end{figure}
+
+\subsubsection{Temporización}
+La Tabla~\ref{tab:t-vect} detalla el desglose temporal de ejecución del módulo en ciclos de reloj, identificando la duración de cada etapa operativa y la latencia teórica total bajo flujo continuo de entrada.
+
+\begin{table}[H]
+\centering
+\caption{Temporización de \texttt{sample\_vect} sin frenado del XOF.}\label{tab:t-vect}
+\begin{tabularx}{\linewidth}{@{}r >{\raggedright\arraybackslash}X@{}}
+\toprule
+Ciclo & Evento \\
+\midrule
+0 & \texttt{start=1} en \texttt{S\_IDLE} \\
+1 & \texttt{S\_RUN}, \texttt{din\_ready=1}; transferencia de la palabra 0 \\
+2 a 277 & se transfieren las palabras 1 a 276; \texttt{wr\_en} activo un ciclo después de cada transferencia \\
+278 & \texttt{S\_FLUSH}: se escribe la palabra 276 en la BRAM \\
+279 & \texttt{S\_DONE}: \texttt{sample\_done=1}; la BRAM contiene las 277 palabras \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsubsection{Ruta de datos y máscara}
+En el último ciclo de muestreo, la palabra de 64~bits entregada por el flujo de entrada contiene bytes de relleno que exceden la longitud exacta del vector ($N_{SZ} = 2209$~bytes, con $\mathit{TAIL} = 5$~bits útiles en el último byte). Para evitar que estos bits residuales contaminen las operaciones aritméticas posteriores, la función \texttt{mask64(w, a)} aplica una máscara de limpieza sobre la palabra $w = \texttt{din}$ en función del índice de palabra actual $a = k$.
+
+\begin{itemize}
+    \item \textbf{Palabras internas ($0 \le k \le 275$):} los ocho bytes de la palabra corresponden a posiciones del flujo $b = 8k + t \le 2207$ ($b < N_{SZ}-1$). Todos pertenecen íntegramente al vector, por lo que la máscara es \texttt{0xFFFFFFFFFFFFFFFF} y \texttt{din} pasa sin alteraciones.
+    \item \textbf{Palabra de frontera ($k = 276 = W-1$):} únicamente el byte menos significativo ($t = 0$, $b = 2208 = N_{SZ}-1$) forma parte del vector; de él se conservan los $\mathit{TAIL} = 5$ bits inferiores (\texttt{0x1F}) y se ponen a cero los 3~bits superiores. Los siete bytes restantes ($t = 1 \ldots 7$, $b = 2209 \ldots 2215 \ge N_{SZ}$) quedan fuera de rango y se anulan por completo, generando la máscara \texttt{0x000000000000001F}.
+\end{itemize}
+
+\begin{figure}[H]
+\centering
+\resizebox{\textwidth}{!}{%
+\begin{tikzpicture}[
+    >=Stealth,
+    font=\footnotesize,
+    bytebox/.style={draw, thick, minimum width=1.1cm, minimum height=0.78cm, align=center, font=\ttfamily\footnotesize},
+    bitbox/.style={draw, thick, minimum width=0.6cm, minimum height=0.72cm, align=center, font=\ttfamily\footnotesize},
+    maskbox/.style={draw, thick, fill=gray!8, rounded corners=2pt, minimum width=3.55cm, minimum height=0.78cm, align=center, font=\ttfamily\footnotesize}
+]
+    % --- Encabezados de columnas ---
+    \foreach \t [count=\i from 0] in {7,6,5,4,3,2,1,0} {
+        \node[font=\ttfamily\footnotesize, text=black!80] at (3.55 + \i*1.1, 0.68) {t=\t};
+    }
+    \node[font=\footnotesize\bfseries] at (14.25, 0.68) {Máscara resultante};
+
+    % =========================================================
+    % CASO 1: Palabras interiores (k = 0..275)
+    % =========================================================
+    \node[anchor=west, align=left] at (-0.45, 0) {\textbf{Palabras internas}\\$0 \le k \le 275$};
+
+    \foreach \i in {0,...,7} {
+        \node[bytebox, fill=gray!8] at (3.55 + \i*1.1, 0) {0xFF};
+    }
+
+    \draw[thick] (3.0, -0.52) -- (3.0, -0.65) -- (11.8, -0.65) -- (11.8, -0.52);
+    \node[font=\footnotesize] at (7.4, -0.92) {Bytes del flujo $b = 8k + t \in [0,\,2207] < N_{SZ}-1$ (sin recorte)};
+
+    \draw[->, thick] (11.95, 0) -- (12.42, 0);
+    \node[maskbox] at (14.25, 0) {FFFFFFFFFFFFFFFF};
+
+    % =========================================================
+    % CASO 2: Palabra final (k = 276)
+    % =========================================================
+    \node[anchor=west, align=left] at (0, -2.35) {\textbf{Palabra final}\\$k = 276 = W-1$};
+
+    \foreach \b [count=\i from 0] in {2215,2214,2213,2212,2211,2210,2209} {
+        \node[font=\footnotesize, text=black!75] at (3.55 + \i*1.1, -1.72) {\b};
+        \node[bytebox, fill=gray!24] at (3.55 + \i*1.1, -2.35) {0x00};
+    }
+    % Byte t=0 (b=2208 = N_SZ - 1)
+    \node[font=\footnotesize\bfseries] at (11.25, -1.72) {2208};
+    \node[bytebox, fill=white] (b2208) at (11.25, -2.35) {0x1F};
+
+    \draw[thick] (3.0, -2.87) -- (3.0, -3.0) -- (10.7, -3.0) -- (10.7, -2.87);
+    \node[font=\footnotesize] at (6.85, -3.4) {Bytes fuera de rango ($b \ge N_{SZ}$) $\rightarrow$ puestos a cero};
+
+    \draw[->, thick] (11.95, -2.35) -- (12.42, -2.35);
+    \node[maskbox] at (14.25, -2.35) {000000000000001F};
+
+    % =========================================================
+    % DETALLE BIT A BIT DEL BYTE t=0 (b = 2208)
+    % =========================================================
+    \draw[dashed, thick, gray!75] (b2208.south west) -- (7.0, -4.15);
+    \draw[dashed, thick, gray!75] (b2208.south east) -- (11.8, -4.15);
+
+    \node[anchor=east, align=right, font=\footnotesize] at (6.75, -4.51) {\textbf{Detalle byte $t=0$}\\($b = N_{SZ}-1 = 2208$)};
+
+    % Bits 7..5 (anulados)
+    \foreach \bit [count=\i from 0] in {7,6,5} {
+        \node[font=\ttfamily\footnotesize, text=black!75] at (7.3 + \i*0.6, -3.92) {\bit};
+        \node[bitbox, fill=gray!24] at (7.3 + \i*0.6, -4.51) {0};
+    }
+    % Bits 4..0 (conservados, TAIL = 5)
+    \foreach \bit [count=\i from 0] in {4,3,2,1,0} {
+        \node[font=\ttfamily\footnotesize] at (9.1 + \i*0.6, -3.92) {\bit};
+        \node[bitbox, fill=white] at (9.1 + \i*0.6, -4.51) {1};
+    }
+
+    \draw[thick] (7.0, -4.98) -- (7.0, -5.1) -- (8.8, -5.1) -- (8.8, -4.98);
+    \node[font=\footnotesize, align=center] at (7.9, -5.6) {Anulados\\(\texttt{TAIL..7})};
+
+    \draw[thick] (8.8, -4.98) -- (8.8, -5.1) -- (11.8, -5.1) -- (11.8, -4.98);
+    \node[font=\footnotesize, align=center] at (10.3, -5.6) {Conservados\\($\mathit{TAIL} = 5$~bits)};
+\end{tikzpicture}%
+}
+\caption{Comportamiento combinacional de \texttt{mask64} según el índice de palabra $k$.}
+\label{fig:mask64-esquema}
+\end{figure}
+
+\subsection{Módulo \texttt{samplefxwtrej}}
+El módulo genera el soporte de vectores binarios dispersos de peso de Hamming fijo $w$ mediante muestreo por rechazo (\textit{rejection sampling}) sobre el flujo pseudoaleatorio de entrada. Dentro de la arquitectura, su función es obtener de manera uniforme y sin sesgo las $w$ posiciones no nulas de los polinomios dispersos del sistema, filtrando candidatos fuera de rango e índices duplicados antes de registrarlos en memoria. Sus parámetros de configuración e interfaz de señales se presentan a continuación.
+
+\begin{table}[H]
+\centering
+\footnotesize
+\caption{Generics de \texttt{samplefxwtrej}.}\label{tab:g-rej}
+\begin{tabular}{l l r >{\raggedright\arraybackslash}l}
+\toprule
+Generic & Tipo & Defecto & Restricción \\
+\midrule
+\texttt{N} & integer & 17669 & $N<2^{15}$ (posiciones de 15 bits) \\
+\texttt{N\_32} & integer & 243079 & debe valer $\lfloor2^{32}/N\rfloor$ y ser $<2^{18}$ (se usa \texttt{to\_unsigned(N\_32,18)}) \\
+\texttt{WT} & integer & 66 & $\le127$ (dirección de 7 bits de \texttt{position\_mem}) \\
+\texttt{SHAKE\_BYTE\_SWAP} & boolean & false & \texttt{true} si el XOF entrega el byte 0 en $[63:56]$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table}[H]
+\centering
+\footnotesize
+\caption{Puertos de \texttt{samplefxwtrej}.}\label{tab:p-rej}
+\begin{tabularx}{\linewidth}{@{}l l r >{\raggedright\arraybackslash}X@{}}
+\toprule
+Puerto & Sentido & Bits & Descripci\'on \\
+\midrule
+\texttt{clk}, \texttt{rst}, \texttt{start} & in & 1 & reloj, reset síncrono y pulso de inicio \\
+\texttt{shake\_din} & in & 64 & interfaz con el XOF \\
+\texttt{shake\_valid} & in & 1 & interfaz con el XOF \\
+\texttt{shake\_ready} & out & 1 & interfaz con el XOF \\
+\texttt{wr\_en} & out & 1 & escritura en \texttt{position\_mem} (registrada) \\
+\texttt{wr\_addr} & out & 7 & escritura en \texttt{position\_mem} (registrada) \\
+\texttt{wr\_data} & out & 15 & escritura en \texttt{position\_mem} (registrada) \\
+\texttt{rd\_addr} & out & 7 & dirección de lectura de \texttt{position\_mem} (combinacional desde \texttt{i}) \\
+\texttt{rd\_data} & in & 15 & dato leído, válido un ciclo después de \texttt{rd\_addr} \\
+\texttt{sample\_done} & out & 1 & pulso: posiciones completas y bitmap limpio \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+La operación interna del bloque se rige por tres constantes derivadas: el umbral de rechazo \texttt{N\_REJ}~$= 16\,767\,881$, obtenido mediante $(2^{24}/N)\cdot N$; el número de palabras de 64~bits por lote \texttt{NWB}~$= 25$, dado por $(3\,WT+7)/8$; y la cantidad de candidatos de 24~bits por lote \texttt{NC}~$= 66$.
+
+\subsection{Adaptador de ancho 3:8 (64 a 24 bits)}
+
+Para desacoplar el bus de 64~bits del núcleo XOF de los candidatos de 24~bits requeridos por el muestreador por rechazo, el módulo implementa un adaptador de ancho de palabra basado en un registro acumulador \texttt{buf} de 80~bits (10~bytes) y un contador de ocupación \texttt{cnt} $\in [0, 10]$. Cuando hay menos de 3 bytes se carga una palabra desplazada $8\cdot\texttt{cnt}$ bits y se combina con OR; después se extraen 3 bytes y el búufer se desplaza 24 bits. El tamaño de 10 bytes se debe al peor caso: $\texttt{cnt}\le2$ antes de cargar y $2+8=10$ después.
+
+Los bytes pendientes de consumir se mantienen siempre alineados hacia los bits menos significativos (\texttt{buf(8*cnt-1 downto 0)}), mientras que los bytes superiores no utilizados permanecen en cero.
+
+Dado que 3 y 8 son coprimos, su mínimo común múltiplo es mcm(3, 8) = 24 bytes (192 bits).
+En consecuencia, el alineamiento entre palabras de entrada y candidatos extraídos sigue un ciclo
+periódico exacto de 3 palabras del XOF por cada 8 candidatos, dentro del cual únicamente
+los candidatos 2 y 5 cruzan la frontera entre palabras consecutivas como se muestra en la Figura~\ref{fig:gearbox-periodo}.
+
+\begin{figure}[H]
+\centering
+\resizebox{\textwidth}{!}{%
+\begin{tikzpicture}[
+    >=Stealth,
+    font=\footnotesize,
+    wbox/.style={draw, thick, minimum width=5.2cm, minimum height=0.72cm, align=center, fill=gray!8},
+    cbox/.style={draw, thick, minimum width=1.95cm, minimum height=0.72cm, align=center}
+]
+    % --- Etiquetas laterales ---
+    \node[anchor=east, align=right] at (-0.25, 1.0) {\textbf{Entrada XOF}\\($3 \times 8$~bytes)};
+    \node[anchor=east, align=right] at (-0.25, 0.0) {\textbf{Candidatos}\\($8 \times 3$~bytes)};
+
+    % --- Fila superior: 3 palabras de 8 bytes (5.2 cm c/u) ---
+    \foreach \i in {0,1,2} {
+        \node[wbox] at ({(8*\i + 4)*0.65}, 1.0) {Palabra $w_{\i}$ ($8$~bytes)};
+    }
+
+    % --- Fila inferior: 8 candidatos de 3 bytes (1.95 cm c/u) ---
+    \foreach \j/\col in {
+        0/white, 1/white, 2/gray!20, 3/white,
+        4/white, 5/gray!20, 6/white, 7/white%
+    } {
+        \node[cbox, fill=\col] at ({(3*\j + 1.5)*0.65}, 0.0) {$c_{\j}$ ($3$~B)};
+    }
+
+    % --- Guías discontinuas en las fronteras de palabra (8 B y 16 B) ---
+    \draw[dashed, thick, gray!80] (5.2,  1.45) -- (5.2,  -0.48);
+    \draw[dashed, thick, gray!80] (10.4, 1.45) -- (10.4, -0.48);
+
+    % --- Llave / cota inferior del período completo (24 bytes) ---
+    \draw[thick] (0.0, -0.58) -- (0.0, -0.72) -- (15.6, -0.72) -- (15.6, -0.58);
+    \node[font=\footnotesize] at (7.8, -1.02) {Período de alineación: $\mathrm{mcm}(3,8) = 24$~bytes ($192$~bits)};
+\end{tikzpicture}%
+}
+\caption{Alineación periódica de $\mathrm{mcm}(3,8) = 24$~bytes, los candidatos sombreados $c_2$ y $c_5$ cruzan frontera de palabra.}
+\label{fig:gearbox-periodo}
+\end{figure}
+
+\begin{table}[H]
+\centering
+\footnotesize
+\caption{Evolución del \emph{gearbox} en los primeros 8 candidatos de un lote, con $c_2$ y $c_5$ cruzando frontera de palabra.}
+\label{tab:gearbox}
+\begin{tabular}{c l c c >{\raggedright\arraybackslash}l}
+\toprule
+Candidato & Carga previa & \texttt{cnt} antes & \texttt{cnt} despu\'es & Bytes usados \\
+\midrule
+0 & palabra 0 & 8 & 5 & $w_0[0..2]$ \\
+1 & -- & 5 & 2 & $w_0[3..5]$ \\
+\textbf{2} & palabra 1 & 10 & 7 & $w_0[6],w_0[7],w_1[0]$ (cruza palabras) \\
+3 & -- & 7 & 4 & $w_1[1..3]$ \\
+4 & -- & 4 & 1 & $w_1[4..6]$ \\
+\textbf{5} & palabra 2 & 9 & 6 & $w_1[7],w_2[0],w_2[1]$ (cruza palabras) \\
+6 & -- & 6 & 3 & $w_2[2..4]$ \\
+7 & -- & 3 & 0 & $w_2[5..7]$ \\
 \bottomrule
 \end{tabular}
 \end{table}

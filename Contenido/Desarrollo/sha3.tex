@@ -100,7 +100,7 @@ Los lanes que entran o salen de \texttt{keccak\_c} usan vectores descendentes (\
 
 El genérico \texttt{BIG\_ENDIAN\_WORDS} es una utilidad extra que cuando se fija en \texttt{true} al instanciarse, intercambia los 8 bytes de cada palabra de datos (nunca el comando) sin tocar el orden de bits dentro de cada byte, esto resulta en la inversión del orden de entrada de los bytes a las \textit{lanes} y por consecuencia, en la inversión de los bytes de la salida al finalizar la permutación.
 
-\subsection{Arquitectura hardware de la entidad top \texttt{keccak\_sponge}}
+\subsection{Arquitectura interna de la entidad top \texttt{keccak\_sponge}}
 
 \subsubsection{Datapath}
 La Figura~\ref{fig:jerarquia_keccak_sponge} muestra la organización jerárquica de los submódulos internos y las señales externas de la entidad \texttt{keccak\_sponge}.
