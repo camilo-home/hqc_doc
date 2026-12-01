@@ -1,0 +1,27 @@
+\section{MEMORIA}
+Para el almacenamiento temporal entre operaciones durante la ejecución de las etapas de HQC, se definieron tres tipos de memorias reutilizables: \texttt{position\_mem}, para soporte de vectores disperso; \texttt{ram64\_sdp}, para vectores densos y resultados; \texttt{ram64\_tdp} para productos y claves parciales de gran longitud.
+
+Todas son RAM síncronas en lectura y escritura, inferidas desde VHDL y mapeadas a bloques M9K (atributo \texttt{ramstyle = "M9K, no\_rw\_check"}), el modificador \texttt{no\_rw\_check} esta declarado para evitar que el sintetizador en Quartus infiera lógica externa de \textit{bypass} por defecto alrededor de la BRAM, ahorrando un poco de lógica combinacional. Esta arquitectura es segura en HQC ya que las lecturas y escrituras sobre una misma dirección ocurren en fases temporales separadas, por ende no tienen FSM propia dado que la secuencia de acceso la imponen las FSM de los módulos que las utilizan.
+
+\begin{table}[H]
+\centering
+\footnotesize
+\caption{Parámetros, puertos y características de las memorias internas.}\label{tab:memorias}
+\begin{tabular}{l >{\raggedright\arraybackslash}p{8.5em} >{\raggedright\arraybackslash}p{9em} >{\raggedright\arraybackslash}p{21em}}
+\toprule
+Módulo & Geometría & Puertos & Operación y uso \\
+\midrule
+\texttt{position\_mem} & $128\times15$~bits (\texttt{ADDR\_WIDTH}$=7$, $1920$~bits, 1~M9K) & \texttt{we}, \texttt{wr\_addr}, \texttt{din}\newline \texttt{rd\_addr}, \texttt{dout} & Almacena posiciones ($0\ldots17668$). Inicializada en cero; salida registrada. Lectura usada por el muestreador (fase~2 y limpieza) y luego por el consumidor. \\
+\addlinespace[4pt]
+\texttt{ram64\_sdp} & $277\times64$~bits (\texttt{ADDR\_W}$=9$, $2^9\ge277$) & \texttt{we}, \texttt{waddr}, \texttt{wdata}\newline \texttt{raddr}, \texttt{rdata} & Vectores densos de HQC-128 (profundidad exacta). Escrita por \texttt{sample\_vect} o \texttt{poly\_mul2}; lectura/escritura simultánea en igual dirección no ocurre por separación de fases. \\
+\addlinespace[4pt]
+\texttt{ram64\_tdp} & $554\times64$~bits (\texttt{ADDR\_W}$=10$, $2^{10}\ge554$) & Puertos 1 y 2: \texttt{we}, \texttt{addr}, \texttt{din}, \texttt{dout} (síncronos con \texttt{clk}) & Doble puerto verdadero para producto sin reducir ($\le 2n-2$). Lectura \emph{old data} (antes de escritura). Sin puerto de limpieza (\texttt{poly\_mul2} inicializa en la primera pasada). \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\paragraph{Reutilización de \texttt{position\_mem}}Este tipo de memoria dedicada permite almacenar un polinomio disperso de $n = 17669$ bits guardando unicamente sus $\omega$ posiciones, esto facilita tener una instancia por cada vector disperso que deba conservarse, por ejemplo $x$, $y$ y el conjunto $r_1$, $r_2$, $e$, siendo supremamente económico en términos de bloques M9K.
+
+\paragraph{\texttt{ram64\_sdp} es de doble puerto simple}Tener una memoria con dos puertos independientes (uno de escritura y uno de lectura) elimina tener que multiplexar direcciones entre el escritor y el lector, por ejemplo, durante el muestreo de vectores densos, \texttt{sample\_vect} escribe por un puerto mientras \texttt{poly\_mul2} lee por el otro.
+
+\paragraph{\texttt{ram64\_tdp} es de doble puerto verdadero}Esta configuración permite realizar dos operaciones independientes de lectura o escritura en cada ciclo de reloj sin aumentar el consumo de bloques M9K ya que estos los soportan de forma nativa. Durante la multiplicación polinomial con \texttt{poly\_mul2}, esta capacidad agiliza la actualización de los valores intermedios mediante \textsc{xor} y permite leer simultáneamente las partes baja y alta del acumulador durante el cierre del anillo módulo $(X^n - 1)$, reduciendo a la mitad los accesos a memoria y optimizando la cantidad de ciclos necesarios.

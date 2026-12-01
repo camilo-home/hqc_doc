@@ -352,14 +352,131 @@ Este producto funciona igual que la multiplicación tradicional de polinomios, p
 \subsection{Multiplicación de vector denso por disperso}
 En HQC nunca se multiplican dos vectores llenos de unos; siempre se multiplica un polinomio denso $u$ (como $h$ o $s$) por un polinomio disperso $v$ que tiene un peso de Hamming fijo, es decir una cantidad conocida de unos (como $x, y, r_1$ o $r_2$). 
 
-Aprovechando que el soporte $\text{Supp}(v)$ indica exactamente en qué posiciones están los unos de $v$, no es necesario operar con los ceros. Basta con tomar el vector denso $u$, rotarlo tantas posiciones como indique cada índice de $\text{Supp}(v)$ y sumar los resultados con XOR:
+Aprovechando que el soporte $\text{Supp}(v)$ indica exactamente en qué posiciones están los unos de $v$, no es necesario operar con los ceros. Basta con tomar el vector denso $u$, rotarlo tantas posiciones como indique cada índice de $\text{Supp}(v)$ y sumar los resultados con XOR para obtener el vector $c(X)$.
+
 \begin{figure}[H]
-    \centering
-    \includegraphics[width=0.4\textwidth]{Figuras/sparse_dense.jpeg}
-    \caption{Esquema de multiplicación polinomial denso por disperso en el anillo $\mathcal{R}$ mediante rotaciones cíclicas indexadas por $\text{Supp}(v)$ y acumulación XOR.}
-    \label{fig:mult_denso_disperso}
+\centering
+\resizebox{0.7\textwidth}{!}{%
+\begin{tikzpicture}[
+    >=Stealth,
+    font=\footnotesize,
+    cell/.style={draw=black, thick, minimum width=0.40cm, minimum height=0.40cm, inner sep=0pt, fill=gray!8},
+    idxcell/.style={draw=black, thick, minimum width=0.50cm, minimum height=0.40cm, inner sep=1pt, fill=white},
+    wire/.style={->, semithick, draw=black}
+]
+    % --- Vector denso u(X) ---
+    \node at (1.20, 1.85) {$u(X)$};
+    \foreach \k in {0,...,5} {
+        \node[cell] at (\k*0.40 + 0.20, 1.40) {};
+    }
+
+    % --- Soporte Supp(v) ---
+    \node[anchor=east] at (3.12, 2.60) {$\mathrm{Supp}(v)$};
+    \node[idxcell] at (3.40, 2.60) {$i_0$};
+    \node[idxcell] at (3.90, 2.60) {$i_1$};
+    \node[idxcell] at (4.40, 2.60) {$\dots$};
+    \node[idxcell] at (4.90, 2.60) {$i_{\omega-1}$};
+    \draw[->, semithick, dashed] (4.15, 2.39) -- node[right=2pt, font=\scriptsize] {$i_k$} (4.15, 1.82);
+
+    % --- Bloque único de rotación cíclica ---
+    \draw[wire] (2.40, 1.40) -- (3.15, 1.40);
+    \draw[thick, fill=white] (3.15, 1.00) rectangle (5.15, 1.80);
+    \node[align=center] at (4.15, 1.40) {Rotación\\$\lll i_k$};
+
+    % --- Sumador XOR y acumulador w(X) ---
+    \node[draw=black, thick, circle, minimum size=0.52cm, inner sep=0pt, fill=white] (xor) at (6.05, 1.40) {$\oplus$};
+    \draw[wire] (5.15, 1.40) -- (xor.west);
+    \draw[wire] (xor.east) -- (6.95, 1.40);
+
+    \node at (8.95, 1.85) {$c(X)$};
+    \foreach \k in {0,...,9} {
+        \node[cell] at (6.95 + \k*0.40 + 0.20, 1.40) {};
+    }
+
+    % --- Lazo de acumulación ---
+    \draw[wire] (8.95, 1.2) -- (8.95, 0.547) -- (6.05, 0.55) -- (xor.south);
+    \node[font=\scriptsize] at (7.10, 0.35) {Acumulación en $\omega$ ciclos};
+\end{tikzpicture}
+}
+\caption{Esquema de multiplicación polinomial disperso-denso mediante rotación cíclica y acumulación XOR.}
+\label{fig:mult_disperso_denso}
 \end{figure}
+
 Gracias a esta propiedad, el cálculo pasa de requerir $n^2$ operaciones bit a bit a necesitar únicamente $\omega$ rotaciones circulares y sumas XOR, lo que agiliza enormemente el procesamiento del algoritmo.
+
+\subsection{Anillo cociente}\label{plegado}
+Dado que la segunda regla exige que el polinomio resultante viva en el anillo cociente $\mathcal{R} = \mathbb{F}_2[X]/(X^n - 1)$, cuyos elementos son polinomios binarios de grado estrictamente menor que $n$, al multiplicar un polinomio denso $u(X) = \sum_{j=0}^{n-1} u_j X^j \in \mathcal{R}$ por un monomio $X^i$ (con $0 \le i < n$) sin aplicar reducción modular, se obtiene un polinomio desplazado $c(X)$de hasta $2n - 1$ coeficientes cuyos grados pertenecen al intervalo $[0,\, n + i - 1]$. Esta expresión puede descomponerse en dos segmentos de $n$ coeficientes alrededor de la frontera de grado $n$:
+
+\begin{equation}
+    u(X)\cdot X^i \bmod (X^n - 1) = c_{\mathrm{baja}}(X) \oplus c_{\mathrm{alta}}(X).
+\end{equation}
+
+donde $c_{\mathrm{baja}}(X)$ agrupa los términos cuyo grado permanece dentro del rango válido $[0,\, n-1]$, mientras que $c_{\mathrm{alta}}(X)$ contiene los $i$ coeficientes que desbordan la posición $n-1$. Al proyectar el producto nuevamente sobre el anillo $\mathcal{R}$ mediante la sustitución $X^n \equiv 1$, ambos polinomios quedan alineados sobre los mismos grados.
+
+En consecuencia, superponer bit a bit mediante \textsc{xor} la parte alta sobre la parte baja equivale algebraicamente a cerrar el anillo módulo $(X^n - 1)$, materializando la rotación cíclica con un costo extremadamente barato en hardware. La Figura~\ref{fig:cierre_anillo} ilustra este sistema de plegado, al aplicar la congruencia $X^n \equiv 1$, los $i$ coeficientes desbordados de la parte alta se superponen con un \textsc{xor} sobre los coeficientes de la parte baja, cerrando el anillo y produciendo la rotación cíclica $c(X) \lll i$.
+
+\begin{figure}[H]
+\centering
+\resizebox{0.5\textwidth}{!}{%
+\begin{tikzpicture}[
+    >=Stealth,
+    font=\footnotesize,
+    cell/.style={draw=black, thick, minimum width=0.44cm, minimum height=0.38cm, inner sep=0pt, font=\scriptsize},
+    low/.style={cell, fill=gray!15},
+    high/.style={cell, fill=gray!40},
+    zero/.style={cell, fill=white}
+]
+    % =========================================================================
+    % 1. PRODUCTO SIN REDUCCIÓN (2n BITS)
+    % =========================================================================
+    % Llaves superiores: Parte alta [2n-1:n] y Parte baja [n-1:0]
+    \draw[thick] (0.02, 2.98) -- (0.02, 3.08) -- (2.62, 3.08) -- (2.62, 2.98);
+    \node[font=\tiny] at (1.326, 3.2) {Parte alta ($[2n-1{:}n]$)};
+
+    \draw[thick] (2.66, 2.98) -- (2.66, 3.08) -- (5.26, 3.08) -- (5.26, 2.98);
+    \node[font=\tiny] at (4, 3.2) {Parte baja ($[n-1{:}0]$)};
+
+    % Celdas del vector desplazado de 2n bits (ejemplo n=6, i=2)
+    \foreach \k in {0,...,2} { \node[zero] at (\k*0.44 + 0.22, 2.70) {$0$}; }
+    \foreach \k in {3,4,5}      { \node[high] at (\k*0.44 + 0.22, 2.70) {$1$}; }
+    \foreach \k in {6,...,9} { \node[low]  at (\k*0.44 + 0.22, 2.70) {$1$}; }
+    \foreach \k in {10,11}    { \node[zero] at (\k*0.44 + 0.22, 2.70) {$0$}; }
+
+    % Frontera de grado X^n
+
+    % =========================================================================
+    % 2. PLEGADO Y SUPERPOSICIÓN XOR (X^n \equiv 1)
+    % =========================================================================
+    % Descenso directo de la parte baja
+    \draw[->, semithick] (3.96, 2.46) -- (3.96, 1.88);
+
+    % Fila u_baja(X)
+    \foreach \k in {0,...,3} { \node[low]  at (2.64 + \k*0.44 + 0.22, 1.65) {$1$}; }
+    \foreach \k in {4,5}      { \node[zero] at (2.64 + \k*0.44 + 0.22, 1.65) {$0$}; }
+
+    % Plegado de la parte alta por congruencia modular
+    \draw[->, semithick] (1.32, 2.46) -- node[left=3pt, font=\footnotesize] {$X^n \equiv 1$} (1.32, 1.05) -- (2.58, 1.05);
+
+    % Símbolo XOR
+    \node at (2.38, 1.35) {$\oplus$};
+
+    % Fila u_alta(X)
+    \foreach \k in {0,...,2} { \node[zero] at (2.64 + \k*0.44 + 0.22, 1.05) {$0$}; }
+    \foreach \k in {3,4,5}      { \node[high] at (2.64 + \k*0.44 + 0.22, 1.05) {$1$}; }
+
+    % =========================================================================
+    % 3. RESULTADO ROTADO EN EL ANILLO (n BITS)
+    % =========================================================================
+    \draw[thick] (2.6, 0.7) -- (5.32, 0.7);
+    \node[anchor=east] at (2.52, 0.38) {$c(X) \lll i$};
+    \foreach \k in {0,...,2} { \node[low]  at (2.64 + \k*0.44 + 0.22, 0.38) {$1$}; }
+    \foreach \k in {3} { \node[zero]  at (2.64 + \k*0.44 + 0.22, 0.38) {$0$}; }
+    \foreach \k in {4,5}      { \node[high] at (2.64 + \k*0.44 + 0.22, 0.38) {$1$}; }
+\end{tikzpicture}
+}
+\caption{Equivalencia entre el solapamiento \textsc{xor} de las partes alta y baja y el cierre del anillo para un desplazamiento de $i$ posiciones.}
+\label{fig:cierre_anillo}
+\end{figure}
 
 \section{CÓDIGOS CONCATENADOS REED-SOLOMON Y REED-MULLER}
 HQC utiliza la codificación Reed-Solomon y Reed-Muller como un código concatenado, introducido por Dave Forney en 1966, la concatenación de códigos es una técnica de corrección de errores que combina dos esquemas de codificación distintos en serie: un código externo ($\mathcal{C}_{\text{out}}$) y un código interno ($\mathcal{C}_{\text{in}}$), para lograr una capacidad de corrección muy alta manteniendo una complejidad de decodificación baja y manejable.

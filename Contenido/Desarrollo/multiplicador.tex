@@ -1,0 +1,384 @@
+\section{MULTIPLICADOR POLINOMIAL}
+Esta sección describe el diseño y construcción del modulo \texttt{poly\_mul2}, el cual calcula el producto de un vector disperso en formato soporte (lista de posiciones) por uno o dos vectores densos en $\mathcal{R}=\mathbb{F}_2[X]/(X^N-1)$. El módulo \texttt{sparse\_xor} complementa el producto sumando un segundo vector disperso a una memoria densa.
+
+Ninguno de los dos módulos instancia memorias, sino que exponen su interfaz y el módulo superior conecta \texttt{position\_mem}, \texttt{ram64\_sdp} y \texttt{ram64\_tdp} según corresponda.
+
+\begin{table}[H]
+\centering
+\footnotesize
+\caption{Genéricos y constantes derivadas de \texttt{poly\_mul2}.}\label{tab:pm2-gen}
+\begin{tabular}{l r l}
+\toprule
+Nombre & Valor & Significado / restricci\'on \\
+\midrule
+\texttt{N} & 17669 & longitud; debe cumplir $N\bmod64\ne0$ (aserci\'on) \\
+\texttt{DUAL} & true & dos productos con el mismo disperso; \texttt{false}: un solo canal \\
+\texttt{POS\_W} & 15 & bits de una posici\'on \\
+\texttt{PA\_W} & 7 & direcci\'on de \texttt{position\_mem}; $n\_pos\le2^{7}-1$ \\
+\texttt{AW} & 9 & direcci\'on de un vector; $2^{AW}\ge W$ (aserci\'on) \\
+\texttt{ACC\_AW} & 10 & direcci\'on del acumulador; $2^{ACC\_AW}\ge2W$ (aserci\'on) \\
+\midrule
+\texttt{WORDS} & 277 & $\lceil N/64\rceil$ \\
+\texttt{SH} & 5 & $N\bmod64$: bits v\'alidos de la \'ultima palabra \\
+\texttt{FOLD\_W} & 276 & $\lfloor N/64\rfloor$: palabra donde empieza el pliegue \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table}[H]
+\centering
+\caption{Puertos de \texttt{poly\_mul2}.}\label{tab:pm2-port}
+\footnotesize
+\begin{tabular}{l r r l}
+\toprule
+Puerto & Sentido & Bits & Descripción \\
+\midrule
+\texttt{clk}, \texttt{rst} & in & 1 & reloj y reset s\'incrono \\
+\texttt{start} & in & 1 & pulso; solo con \texttt{ready=1}; captura \texttt{n\_pos} \\
+\texttt{n\_pos} & in & 7 & n\'umero de posiciones, $\ge1$ \\
+\texttt{ready}, \texttt{done} & out & 1 & libre (\texttt{state=S\_IDLE}); pulso de fin con resultados ya escritos \\
+\texttt{pos\_addr} & out & 7 & direcci\'on de \texttt{position\_mem} \\
+\texttt{pos\_data} & in & 15 & posici\'on le\'ida (latencia 1) \\
+\texttt{dense\_addr} & out & 9 & direcci\'on com\'un de las memorias densas A y B \\
+\texttt{dense\_a\_data}, \texttt{dense\_b\_data} & in & 64 & palabra densa de cada canal (latencia 1) \\
+\texttt{acc\_addr1}, \texttt{acc\_we1} & out & 10, 1 & puerto 1 de los acumuladores: lectura y puesta a cero \\
+\texttt{acc\_din1} & out & 64 & siempre 0 (a \texttt{din\_1} de ambas RAM) \\
+\texttt{acc\_addr2}, \texttt{acc\_we2} & out & 10, 1 & puerto 2: escritura y lectura alta del pliegue \\
+\texttt{accA\_din2}, \texttt{accB\_din2} & out & 64 & dato a escribir en el acumulador de cada canal \\
+\texttt{accX\_dout1}, \texttt{accX\_dout2} & in & 64 & lecturas de los puertos 1 y 2 ($X\in\{A,B\}$) \\
+\texttt{res\_we}, \texttt{res\_addr} & out & 1, 9 & escritura com\'un en las memorias de resultado \\
+\texttt{res\_a\_data}, \texttt{res\_b\_data} & out & 64 & palabra de resultado de cada canal ($B=0$ si \texttt{DUAL=false}) \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Arquitectura interna}
+\subsubsection{Datapath}
+La Figura~\ref{fig:jerarquia_polymul2} muestra la estructura interna de \texttt{poly\_mul2}, organizada en una etapa de decodificación de posiciones, un proceso de acumulación para uno o dos canales (\texttt{DUAL}) y un bloque de solape al rededor de $n = 17669$ apoyado en el control de doble puerto de la memoria acumuladora.
+
+\begin{figure}[H]
+\centering
+\resizebox{0.9\textwidth}{!}{%
+\begin{tikzpicture}[
+    >=Stealth,
+    font=\footnotesize,
+    every node/.style={align=center},
+    box/.style={draw=black, thick, fill=white},
+    subbox/.style={draw=black, thick, dashed, fill=white},
+    stage/.style={draw=black, thick, fill=white, minimum height=0.72cm, inner sep=2pt},
+    wire/.style={->, semithick, draw=black},
+    ext/.style={->, thick, draw=black}
+]
+
+    % =========================================================================
+    % 1. JERARQUÍA PRINCIPAL: poly_mul2
+    % =========================================================================
+    \draw[box] (0, 0) rectangle (9.6, 5.8);
+    \node[anchor=north west] at (0.15, 5.68) {\textbf{\texttt{poly\_mul2}}};
+
+    % =========================================================================
+    % 2. CONTROL Y DECODIFICACIÓN (FILA SUPERIOR)
+    % =========================================================================
+    \draw[box] (0.45, 4.20) rectangle (4.25, 5.10);
+    \node at (2.35, 4.65) {\textbf{FSM y contadores}};
+
+    \draw[box] (5.35, 4.20) rectangle (9.15, 5.10);
+    \node at (7.25, 4.65) {\textbf{Decoder posición}};
+
+    \draw[<->, semithick] (4.25, 4.65) -- (5.35, 4.65);
+
+    % =========================================================================
+    % 3. FASE 1: PIPELINE DE ACUMULACIÓN (FILA MEDIA)
+    % =========================================================================
+    \draw[subbox] (0.45, 2.20) rectangle (9.15, 3.80);
+    \node[anchor=north west] at (0.58, 3.70) {\textbf{Fase 1: Acumulación}};
+
+    \node[stage, minimum width=2.80cm] (e1) at (2.60, 2.85) {Funnel shifter 128\,b};
+    \node[stage, minimum width=2.80cm] (e2) at (6.90, 2.85) {XOR Acum.};
+    \draw[wire] (e1.east) -- (e2.west);
+
+    % =========================================================================
+    % 4. FASE 2 Y CONTROL DE MEMORIA (FILA INFERIOR)
+    % =========================================================================
+    \draw[box] (0.45, 0.35) rectangle (4.45, 1.80);
+    \node at (2.45, 1.075) {\textbf{Fase 2: Plegado}\\\scriptsize Alineación a $n$ + XOR};
+
+    \draw[box] (5.15, 0.35) rectangle (9.15, 1.80);
+    \node at (7.15, 1.075) {\textbf{Ctrl. puertos TDP}\\\scriptsize Lectura / Escritura};
+
+    % =========================================================================
+    % 5. CONEXIONES INTERNAS SIN CRUCES
+    % =========================================================================
+    \draw[wire] (7.25, 4.20) -- (7.25, 3.80);
+    \draw[wire] (7.15, 2.20) -- (7.15, 1.80);
+    \draw[<->, semithick] (4.45, 1.075) -- (5.15, 1.075);
+
+    % =========================================================================
+    % 6. SEÑALES EXTERNAS
+    % =========================================================================
+    % Entradas (izquierda)
+    \draw[ext] (-2.5, 4.95) -- node[above, font=\scriptsize] {\texttt{clk, rst, start}} (0, 4.95);
+    \draw[ext] (-2.5, 3.8) -- node[above, font=\scriptsize] {\texttt{pos\_data}} (0, 3.8);
+    \draw[ext] (-2.5, 2.75) -- node[above, font=\scriptsize] {\texttt{dense\_a\_data}} (0, 2.75);
+    \draw[ext] (-2.5, 2.35) -- node[above, font=\scriptsize] {\texttt{dense\_b\_data}} (0, 2.35);
+    \draw[ext] (-2.5, 1.11) -- node[above, font=\scriptsize] {\texttt{accB\_dout1}} (0, 1.11);
+    \draw[ext] (-2.5, 0.715) -- node[above, font=\scriptsize] {\texttt{accA\_dout2}} (0, 0.715);
+    \draw[ext] (-2.5, 0.35) -- node[above, font=\scriptsize] {\texttt{accB\_dout2}} (0, 0.35);
+
+    % Salidas (derecha)
+    \draw[ext] (9.6, 5.05) -- node[above, font=\scriptsize] {\texttt{ready, done}} (12.1, 5.05);
+    \draw[ext] (9.6, 4.40) -- node[above, font=\scriptsize] {\texttt{pos\_addr}} (12.1, 4.40);
+    \draw[ext] (9.6, 3.45) -- node[above, font=\scriptsize] {\texttt{dense\_addr}} (12.1, 3.45);
+    \draw[ext] (9.6, 2.60) -- node[above, font=\scriptsize] {\texttt{accA\_din2}} (12.1, 2.60);
+    \draw[ext] (9.6, 2.2) -- node[above, font=\scriptsize] {\texttt{accB\_din2}} (12.1, 2.2);
+    \draw[ext] (9.6, 1.50) -- node[above, font=\scriptsize] {\texttt{acc\_addr1 / we1}} (12.1, 1.50);
+    \draw[ext] (9.6, 1) -- node[above, font=\scriptsize] {\texttt{acc\_addr2 / we2}} (12.1, 1);
+    \draw[ext] (9.6, 0.4) -- node[above, font=\scriptsize] {\texttt{res\_addr, we, data}} (12.5, 0.4);
+
+  \draw[ext] (-2.5, 1.51) -- node[above, font=\scriptsize] {\texttt{accA\_dout1}} (0, 1.51);
+\end{tikzpicture}%
+}
+\caption{Arquitectura interna e interfaz externa de \texttt{poly\_mul2}.}
+\label{fig:jerarquia_polymul2}
+\end{figure}
+
+\subsubsection{Maquina de estados}
+La unidad de control del multiplicador \texttt{poly\_mul2} se organiza en seis estados síncronos que manejan la carga inicial de datos desde \texttt{position\_mem} durante los estados \texttt{S\_LP0} y \texttt{S\_LP1}, las pasadas de desplazamiento y acumulación \textsc{xor} sobre el producto sin reducir durante \texttt{S\_ACC} y el plegado final módulo $(X^n - 1)$ durante \texttt{S\_FOLD}.
+
+\begin{table}[H]
+\centering
+\footnotesize
+\caption{Estados de \texttt{poly\_mul2}.}\label{tab:pm2-fsm}
+\begin{tabular}{l >{\raggedright\arraybackslash}p{30em} >{\raggedright\arraybackslash}p{12em}}
+\toprule
+Estado & Acción en el estado & Próximo estado \\
+\midrule
+\texttt{S\_IDLE} & Mantiene \texttt{ready=1} y \texttt{rv=0}. Si \texttt{start=1}, captura el número de posiciones ($\mathit{npos}\gets n\_pos$), reinicia los índices ($\mathit{pidx},\mathit{pa}\gets0$) y limpia las etapas válidas del \emph{pipeline} ($v_1\ldots v_3\gets0$). & \texttt{S\_LP0} si \texttt{start=1}; si no, \texttt{S\_IDLE} \\
+\addlinespace[3pt]
+\texttt{S\_LP0} & Presenta la dirección $0$ en \texttt{pos\_addr} para iniciar la lectura de la primera posición (latencia de 1~ciclo de la BRAM). & \texttt{S\_LP1} \\
+\addlinespace[3pt]
+\texttt{S\_LP1} & Decodifica el desplazamiento de palabra ($\mathit{off}\gets\mathit{pos}[14{:}6]$) y de bit ($\mathit{bsh}\gets\mathit{pos}[5{:}0]$) de la posición $0$; adelanta la lectura de la posición $1$ ($\mathit{pa}\gets1$); activa la primera pasada ($\mathit{fp}\gets1$) e inicializa el borrado de palabras no cubiertas ($\mathit{zc}\gets0$, $\mathit{za}$). & \texttt{S\_ACC} \\
+\addlinespace[3pt]
+\texttt{S\_ACC} & Ejecuta el \emph{pipeline} \texttt{E0}--\texttt{E3} durante $\mathit{PASS\_LEN}$ ciclos por posición: en la pasada~1 ($\mathit{fp}=1$) limpia en paralelo las palabras fuera de rango ($\mathit{zc}<ZN$); en $m=1$ precarga $\mathit{off\_n}$ y $\mathit{bsh\_n}$ de la siguiente posición. Al completar la pasada ($m=\mathit{PASS\_LEN}-1$), avanza al siguiente índice ($\mathit{pidx}+1$, $\mathit{fp}\gets0$) o inicia el plegado ($\mathit{ft}\gets0$). & \texttt{S\_FOLD} si $m=\mathit{PASS\_LEN}-1$ y $\mathit{pidx}=\mathit{npos}-1$; si no, \texttt{S\_ACC} \\
+\addlinespace[3pt]
+\texttt{S\_FOLD} & Barre las palabras del acumulador ($\mathit{ft}=0\ldots W+2$) leyendo simultáneamente parte baja (\texttt{acc\_addr1}) y parte alta (\texttt{acc\_addr2}). Para $2\le\mathit{ft}\le W+1$, realinea la parte alta ($\mathit{hj}$), aplica \textsc{xor} con la baja ($\mathit{rr\_r}$), enmascara la última palabra ($j=W-1$) y habilita escritura (\texttt{rv=1}). & \texttt{S\_DONE} cuando $\mathit{ft}=W+2$; si no, \texttt{S\_FOLD} \\
+\addlinespace[3pt]
+\texttt{S\_DONE} & Activa \texttt{done=1} durante un ciclo tras completarse la última escritura en la memoria de resultado. & \texttt{S\_IDLE} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+La Figura~\ref{fig:fsm_polymul2} ilustra el diagrama de estados de la unidad de control del multiplicador polinomial \texttt{poly\_mul2}. Se omiten el lazo de espera en \texttt{S\_IDLE} y las asignaciones internas del procedimiento de acumulación y solape.
+
+\begin{figure}[H]
+\centering
+\resizebox{0.8\textwidth}{!}{%
+\begin{tikzpicture}[
+    ->,
+    >=Stealth,
+    every state/.style={thick, fill=gray!8, minimum size=1.70cm, inner sep=2pt, font=\ttfamily\footnotesize},
+    every edge/.style={draw, thick},
+    lbl/.style={font=\footnotesize, align=center, fill=white, inner sep=1.5pt, rounded corners=1pt}
+]
+    % --- Fila 1: inicio y precarga de la primera posición ---
+    \node[state, initial above, initial text={rst}] (idle) at (0, 0)    {S\_IDLE};
+    \node[state]                                     (lp0)  at (5.8, 0)  {S\_LP0};
+    \node[state]                                     (lp1)  at (11.6, 0) {S\_LP1};
+
+    % --- Fila 2: acumulación, plegado modular y finalización ---
+    \node[state] (acc)  at (11.6, -3.8) {S\_ACC};
+    \node[state] (fold) at (5.8, -3.8)  {S\_FOLD};
+    \node[state] (done) at (0, -3.8)    {S\_DONE};
+
+    % --- Transiciones Fila 1 y descenso ---
+    \path (idle) edge node[above=3pt, lbl] {\texttt{start}=1} (lp0)
+          (lp0)  edge node[above=3pt, lbl] {1 ciclo} (lp1)
+          (lp1)  edge node[right=3pt, lbl] {1 ciclo} (acc);
+
+    % --- Transiciones Fila 2 y retorno ---
+    \path (acc)  edge[loop below] node[below=2pt, lbl] {$m < \mathit{PASS\_LEN}-1$\\$\lor\ \mathit{pidx} < \mathit{npos}-1$} (acc)
+          (acc)  edge node[below=3pt, lbl] {$m = \mathit{PASS\_LEN}-1$\\$\wedge\ \mathit{pidx} = \mathit{npos}-1$} (fold)
+          (fold) edge[loop below] node[below=2pt, lbl] {$\mathit{ft} < W+2$} (fold)
+          (fold) edge node[below=3pt, lbl] {$\mathit{ft} = W+2$} (done)
+          (done) edge node[left=3pt, lbl] {1 ciclo\\(\texttt{done}=1)} (idle);
+\end{tikzpicture}%
+}
+\caption{Diagrama de estados de la unidad de control de \texttt{poly\_mul2}.}
+\label{fig:fsm_polymul2}
+\end{figure}
+
+\paragraph{Fase 1: Desplazamiento de palabras con funnel shifter de 128 bits}
+Durante el estado \texttt{S\_ACC}, el multiplicador \texttt{poly\_mul2} acumula el producto parcial $u(X)\cdot X^i$ para cada posición $i \in \mathrm{Supp}(v)$, a ritmo de una palabra de $64$~bits por ciclo. Dado que el desplazamiento $i$ puede alcanzar hasta $N-1 = 17668$, la arquitectura lo descompone en dos niveles: un desplazamiento con offset a nivel de palabra $\mathit{off}$ (grueso) y otro con offset a nivel de bit dentro de dicha palabra $b$ (fino).
+
+\begin{equation}
+    i = 64\cdot\mathit{off} + b, \qquad \mathit{off} = \lfloor i/64 \rfloor = \mathit{pos}[14{:}6], \quad b = i \text{ mod } 64 = \mathit{pos}[5{:}0].
+\end{equation}\label{offsets}
+
+Como se presenta en la ecuación~\ref{offsets}, obtener ambos offsets en hardware equivale a tomar los 6 bits mas bajos de $\mathit{pos}$ (64 valores decimales) y los 9 bits mas altos de $\mathit{pos}$ (512 valores decimales) que indica la dirección de la palabra en memoria. Este enfoque permite controlar el desborde cuando los desplazamientos no son múltiplos de 64 mediante un \textit{funnel shifter} que captura la ventana de datos que debe almacenar en la memoria acumuladora. La Figura~\ref{fig:desp_grueso_fino} ilustra como se realizan los dos desplazamientos para cada una de las $WORDS+1=278$ palabras de la memoria que contiene el vector denso.
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[
+    >=Stealth,
+    font=\footnotesize,
+    word/.style={draw=black, thick, minimum height=0.52cm, inner sep=0pt},
+    wire/.style={->, semithick, draw=black}
+]
+    % =========================================================================
+    % 1. PALABRAS DENSAS DE ENTRADA D[m] Y D[m-1]
+    % =========================================================================
+    \node at (2.30, 4.58) {$u[m]$ ($64$~bits)};
+    \node at (6.90, 4.58) {$u[m-1]$ ($64$~bits)};
+
+    % u[m]: [b bits | 64-b bits]
+    \draw[word, fill=white]   (0.00, 3.80) rectangle node[font=\scriptsize] {$b$} (1.40, 4.32);
+    \draw[word, fill=gray!15] (1.40, 3.80) rectangle node[font=\scriptsize] {$64-b$} (4.60, 4.32);
+
+    % u[m-1]: [b bits | 64-b bits]
+    \draw[word, fill=gray!35] (4.60, 3.80) rectangle node[font=\scriptsize] {$b$} (6.00, 4.32);
+    \draw[word, fill=white]   (6.00, 3.80) rectangle node[font=\scriptsize] {$64-b$} (9.20, 4.32);
+
+    % =========================================================================
+    % 2. DESPLAZAMIENTO FINO (b): RECOMBINACIÓN EN EMBUDO (f1[m])
+    % =========================================================================
+    \node[anchor=east] at (2.15, 2.36) {$f_1[m]$};
+    \draw[word, fill=gray!15] (2.30, 2.10) rectangle node[font=\scriptsize] {$64-b$} (5.50, 2.62);
+    \draw[word, fill=gray!35] (5.50, 2.10) rectangle node[font=\scriptsize] {$b$} (6.90, 2.62);
+
+    % Flechas de recombinación de bits
+    \draw[wire] (3.00, 3.80) -- node[left=2pt, font=\scriptsize] {$\ll b$} (3.90, 2.62);
+    \draw[wire] (5.30, 3.80) -- node[right=2pt, font=\scriptsize] {$\gg (64-b)$} (6.20, 2.62);
+
+    \node[anchor=west, align=left] at (8, 3.22) {1. Desplazamiento fino ($b$)\\\scriptsize ventana del funnel shifter};
+
+    % =========================================================================
+    % 3. DESPLAZAMIENTO GRUESO (+off): DIRECCIONAMIENTO EN ACUMULADOR
+    % =========================================================================
+    \node[anchor=east] at (-0.15, 0.46) {\texttt{acc}};
+
+    \draw[word, fill=white]   (0.00, 0.20) rectangle node[font=\scriptsize] {$0$} (0.90, 0.72);
+    \draw[word, fill=white]   (0.90, 0.20) rectangle node[font=\scriptsize] {$\dots$} (1.70, 0.72);
+    \draw[word, fill=white]   (1.70, 0.20) rectangle node[font=\scriptsize] {$\mathit{off}$} (2.70, 0.72);
+    \draw[word, fill=white]   (2.70, 0.20) rectangle node[font=\scriptsize] {$\dots$} (3.50, 0.72);
+    \draw[word, fill=gray!22] (3.50, 0.20) rectangle node[font=\scriptsize] {$\mathit{off}+m$} (5.70, 0.72);
+    \draw[word, fill=white]   (5.70, 0.20) rectangle node[font=\scriptsize] {$\mathit{off}+m+1$} (7.60, 0.72);
+    \draw[word, fill=white]   (7.60, 0.20) rectangle node[font=\scriptsize] {$\dots$} (9.20, 0.72);
+
+    % Salto grueso de direcciones (+off) y escritura en acc[off+m]
+    \draw[<->, semithick] (0.45, 0.98) -- node[above=1pt, font=\scriptsize] {$+\mathit{off}$ palabras} (2.20, 0.98);
+    \draw[wire] (4.60, 2.10) -- (4.60, 0.72);
+
+    \node[anchor=west, align=left] at (8, 1.42) {2. Desplazamiento grueso ($\mathit{off}$)\\\scriptsize direccionamiento en memoria};
+\end{tikzpicture}
+\caption{Descomposición del desplazamiento mediante direccionamiento de memoria y alineación de bits.}
+\label{fig:desp_grueso_fino}
+\end{figure}
+
+La Tabla~\ref{tab:pm2-pipe} detalla el avance de una palabra $m$ a través de las cuatro etapas registradas del \emph{pipeline} desde su emisión en el ciclo $t$.
+
+\begin{table}[H]
+\centering
+\footnotesize
+\caption{Etapas de la fase~1 para cada palabra $m$ emitida en un ciclo $t$.}\label{tab:pm2-pipe}
+\begin{tabular}{c c >{\raggedright\arraybackslash}p{31em}}
+\toprule
+Etapa & Ciclo & Operación en el camino de datos \\
+\midrule
+\texttt{E0} & $t$ & Solicita la palabra densa (\texttt{dense\_addr = m}) y registra la dirección destino en el acumulador (\texttt{a1 <= off + m}), la validez (\texttt{v1}), las marcas de borde (\texttt{first1} si $m=0$, \texttt{last1} si $m=WORDS$) y el indicador de primera pasada (\texttt{fp1}). \\
+\addlinespace[3pt]
+\texttt{E1} & $t+1$ & Recibe \texttt{dense\_data} , ejecuta el funnel shift \texttt{f1\_r <= (cur << bsh) | (prev >> (64 - bsh))} aplicando ceros en los bordes, actualiza \texttt{prev\_r <= cur} y presenta \texttt{acc\_addr1 = a1} en el puerto~1 para leer el acumulador previo. \\
+\addlinespace[3pt]
+\texttt{E2} & $t+2$ & Recibe el dato acumulado (\texttt{acc\_dout1}) y calcula el nuevo valor \texttt{accn\_r}: en la primera pasada (\texttt{fp2=1}) copia directamente \texttt{f1\_r} ignorando la memoria; en las siguientes (\texttt{fp2=0}) ejecuta \texttt{acc\_dout1 xor f1\_r}. \\
+\addlinespace[3pt]
+\texttt{E3} & $t+3$ & Escribe el resultado actualizado (\texttt{acc\_din2 = accn\_r}) en la dirección \texttt{acc\_addr2 = a3} a través del puerto~2 (\texttt{acc\_we2 = v3}). \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\paragraph{Fase 2: Solapamiento del vector}
+Una vez hechos todos los desplazamientos del vector soporte, la fase~2 (\texttt{S\_FOLD}) ejecuta el solape modular para cerrar el anillo $\mathbb{F}_2[X]/(X^n - 1)$ como se ilustro en el marco teórico en la Sección~\ref{plegado} pero con un ligero contraste. Dado que $n = 17669$ no es múltiplo de 64, se define la constante $\mathit{SH} = 5$ (\textit{Shift High}) dentro del modulo para HQC-128, el multiplicador aprovecha ambos puertos de la memoria para leer simultáneamente cada palabra baja $L[j]$ por el puerto~1 y las dos palabras altas consecutivas que contienen los bits desplazados a partir de $N$ por el puerto~2, de este modo, cada bloque superior $H[j]$ se realinea con desplazamientos complementarios de $\mathit{SH}$ y $64 - \mathit{SH}$~bits y se combina mediante \textsc{xor} con $L[j]$. Sobre la ultima palabra ($j = W - 1$) se aplica la máscara \texttt{MASK\_LAST} para descartar los bits de relleno superiores.
+
+\subsection{Módulo complementario \texttt{sparse\_xor}}
+Este es un pequeño modulo que entra en juego durante la etapa aritmética de HQC, luego de multiplicar vectores hay una suma de vectores, operación que en el espacio binario se resuelve con un XOR directo. Dado que es la suma de un vector denso con uno disperso de peso de Hamming conocido en $\mathcal{R}$, el modulo carga cada posición $p$ de \texttt{position\_mem} (donde esta guardado el vector soporte del vector disperso) e invierte ese bit en una memoria donde esta el vector denso. Este módulo se usa en \texttt{keygen} durante el cálculo $s=y\cdot h\oplus x$, en \texttt{encaps} durante el cifrado para $u=r_2\cdot h\oplus r_1$ y el término con $e$ en $v$.
+
+\begin{table}[H]
+\centering
+\caption{Puertos de \texttt{sparse\_xor}.}\label{tab:sx-if}
+{\footnotesize
+\begin{tabular}{l l l l}
+\toprule
+Nombre & Sentido & Bits & Descripción \\
+\midrule
+\texttt{clk}, \texttt{rst} & in & 1 & reloj y reset s\'incrono \\
+\texttt{start}, \texttt{n\_pos} & in & 1, 7 & pulso (solo con \texttt{ready=1}) y n\'umero de posiciones, $\ge1$ \\
+\texttt{ready}, \texttt{done} & out & 1 & libre; pulso de fin \\
+\texttt{pos\_addr}, \texttt{pos\_data} & out/in & 7, 15 & lectura de \texttt{position\_mem} (latencia 1) \\
+\texttt{mem\_we}, \texttt{mem\_addr} & out & 1, 9 & escritura y direcci\'on de la memoria destino \\
+\texttt{mem\_din} & out & 64 & palabra con el bit invertido (registro \texttt{wdata}) \\
+\texttt{mem\_dout} & in & 64 & palabra le\'ida (latencia 1) \\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+\paragraph{Máquina de estados}Este módulo incorpora una unidad de control sencilla que durante su funcionamiento alterna entre leer una posición e invertir el bit correspondiente hasta que complete el contador.
+
+\begin{table}[H]
+\centering
+\caption{Estados de \texttt{sparse\_xor}.}\label{tab:sx-fsm}
+{\footnotesize
+\begin{tabular}{l p{30em} p{8em}}
+\toprule
+Estado & Acciones & Siguiente \\
+\midrule
+\texttt{S\_IDLE} & \texttt{ready=1}. Si \texttt{start}: \texttt{npos<=n\_pos}, \texttt{idx<=0}, \texttt{pa<=0} & \texttt{S\_L0} si \texttt{start} \\
+\texttt{S\_L0} & \texttt{pos\_addr=0} presentada & \texttt{S\_L1} \\
+\texttt{S\_L1} & \texttt{pos\_data}=posici\'on 0: \texttt{wi<=pos(14..6)}, \texttt{bi<=pos(5..0)} & \texttt{S\_RD0} \\
+\texttt{S\_RD0} & \texttt{mem\_addr=wi} presentada (lectura); \texttt{pa<=idx+1} (adelanta la siguiente) & \texttt{S\_RD1} \\
+\texttt{S\_RD1} & \texttt{mem\_dout} v\'alido: \texttt{wdata <= mem\_dout xor onehot(bi)} & \texttt{S\_WR} \\
+\texttt{S\_WR} & \texttt{mem\_we=1}: se escribe \texttt{wdata} en \texttt{wi}. Si $\mathit{idx}<\mathit{npos}-1$: \texttt{idx++}, \texttt{wi}, \texttt{bi} $\gets$ posici\'on siguiente (ya en \texttt{pos\_data}) & \texttt{S\_RD0}; \texttt{S\_DONE} si $\mathit{idx}=\mathit{npos}-1$ \\
+\texttt{S\_DONE} & \texttt{done=1} & \texttt{S\_IDLE} \\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+La Figura~\ref{fig:fsm_sparsexor} corresponde al diagrama de estados que resume la unidad de control de \texttt{sparse\_xor}, se omiten el lazo de espera en \texttt{S\_IDLE} y las asignaciones internas de direccionamiento e inversión de bits.
+
+\begin{figure}[H]
+\centering
+\resizebox{0.8\textwidth}{!}{%
+\begin{tikzpicture}[
+    ->,
+    >=Stealth,
+    every state/.style={thick, fill=gray!8, minimum size=1.70cm, inner sep=2pt, font=\ttfamily\footnotesize},
+    every edge/.style={draw, thick},
+    lbl/.style={font=\footnotesize, align=center, fill=white, inner sep=1.5pt, rounded corners=1pt}
+]
+    % --- Fila 1: inicio, precarga e inicio de lectura RMW ---
+    \node[state, initial above, initial text={rst}] (idle) at (0, 0)    {S\_IDLE};
+    \node[state]                                     (l0)   at (4.5, 0)  {S\_L0};
+    \node[state]                                     (l1)   at (9.0, 0)  {S\_L1};
+    \node[state]                                     (rd0)  at (13.8, 0) {S\_RD0};
+
+    % --- Fila 2: modificación, escritura RMW y finalización ---
+    \node[state] (done) at (0, -3.8)    {S\_DONE};
+    \node[state] (wr)   at (9.0, -3.8)  {S\_WR};
+    \node[state] (rd1)  at (13.8, -3.8) {S\_RD1};
+
+    % --- Transiciones Fila 1 ---
+    \path (idle) edge node[above=3pt, lbl] {\texttt{start}=1} (l0)
+          (l0)   edge node[above=3pt, lbl] {1 ciclo} (l1)
+          (l1)   edge node[above=3pt, lbl] {1 ciclo} (rd0);
+
+    % --- Bucle RMW (3 ciclos por posición) ---
+    \path (rd0) edge node[right=3pt, lbl] {1 ciclo} (rd1)
+          (rd1) edge node[below=3pt, lbl] {1 ciclo} (wr)
+          (wr)  edge node[sloped, above=2pt, lbl] {$\mathit{idx} < \mathit{npos}-1$} (rd0);
+
+    % --- Salida y retorno a reposo ---
+    \path (wr)   edge node[below=3pt, lbl] {$\mathit{idx} = \mathit{npos}-1$} (done)
+          (done) edge node[left=3pt, lbl] {1 ciclo\\(\texttt{done}=1)} (idle);
+\end{tikzpicture}%
+}
+\caption{Diagrama de estados de la unidad de control de \texttt{sparse\_xor}.}
+\label{fig:fsm_sparsexor}
+\end{figure}

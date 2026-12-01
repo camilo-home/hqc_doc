@@ -21,7 +21,7 @@ Los tres módulos de muestreo comparten un mismo esquema de interacción con el 
 \subsection{Características compartidas}
 \paragraph{Misma fuente de aletoriedad}Los módulos consumen bytes de un XOF (SHAKE256) inicializado con una semilla. Se modela como un flujo $B=b_0,b_1,b_2,\dots$ de bytes que se supone uniforme e independiente. La especificación es clara en usar una regla de consumo donde, independiente de la cantidad $\ell$ de bytes requeridos, se avance el flujo hasta el siguiente múltiplo de 8 bytes, sin embargo, por la construcción de la interfaz del modulo SHA-3, la lectura se realiza en palabras de 64 bits.
 
-\paragraph{definición}(Consumo alineado). Una lectura de $\ell$ bytes consume $8\lceil \ell/8\rceil$ bytes del flujo. Los $8\lceil \ell/8\rceil-\ell$ bytes de relleno se descartan.
+\paragraph{Consumo alineado}Una lectura de $\ell$ bytes consume $8\lceil \ell/8\rceil$ bytes del flujo. Los $8\lceil \ell/8\rceil-\ell$ bytes de relleno siempre se descartan.
 
 \begin{table}[H]
 \centering
@@ -126,7 +126,7 @@ Por defecto \texttt{wr\_en\_r} = 0 en cada ciclo, \texttt{din\_ready} = 1 única
 
 \begin{figure}[H]
 \centering
-\resizebox{\textwidth}{!}{%
+\resizebox{0.9\textwidth}{!}{%
 \begin{tikzpicture}[
     ->,
     >=Stealth,
@@ -188,7 +188,7 @@ En el último ciclo de muestreo, la palabra de 64~bits entregada por el flujo de
 
 \begin{figure}[H]
 \centering
-\resizebox{\textwidth}{!}{%
+\resizebox{0.9\textwidth}{!}{%
 \begin{tikzpicture}[
     >=Stealth,
     font=\footnotesize,
@@ -387,7 +387,7 @@ La Figura~\ref{fig:jerarquia_samplefxwtrej} ilustra la arquitectura interna e in
 
 \begin{figure}[H]
 \centering
-\resizebox{\textwidth}{!}{%
+\resizebox{0.9\textwidth}{!}{%
 \begin{tikzpicture}[
     >=Stealth,
     font=\footnotesize,
@@ -510,7 +510,7 @@ De forma complementaria, la Figura~\ref{fig:fsm_samplefxwtrej} muestra el diagra
 
 \begin{figure}[H]
 \centering
-\resizebox{0.75\textwidth}{!}{%
+\resizebox{0.8\textwidth}{!}{%
 \begin{tikzpicture}[
     ->,
     >=Stealth,
@@ -628,7 +628,7 @@ PENDIENTE
 \begin{table}[H]
 \centering
 \footnotesize
-\caption{Latencia de \texttt{samplefxwtrej} sin frenado del XOF (estimaci\'on).}\label{tab:t-rej}
+\caption{Latencia de \texttt{samplefxwtrej} sin frenado del XOF (estimación).}\label{tab:t-rej}
 \begin{tabularx}{\linewidth}{@{}l r >{\raggedright\arraybackslash}X@{}}
 \toprule
 Fase & Ciclos & C\'alculo \\
@@ -731,7 +731,7 @@ Como $WT=75$ es impar, la palabra 37 solo aporta su mitad baja; \texttt{will\_fr
 
 \begin{figure}[H]
 \centering
-\resizebox{\textwidth}{!}{%
+\resizebox{0.9\textwidth}{!}{%
 \begin{tikzpicture}[
     >=Stealth,
     font=\footnotesize,
@@ -820,8 +820,6 @@ Como $WT=75$ es impar, la palabra 37 solo aporta su mitad baja; \texttt{will\_fr
 }
 \caption{Jerarquía interna e interfaz externa de \texttt{samplefxwtmod}}
 \label{fig:jerarquia_samplefxwtmod}
-\vspace{4pt}
-\raggedright\footnotesize Fuente: Elaboración propia.
 \end{figure}
 
 \paragraph{Maquina de estados}La unidad de control de \texttt{samplefxwtmod} esta conformada por ocho estados síncronos y su flujo completo de operación se divide en tres fases: la fase~1 gestiona la captura continua de valores candidatos a posición del vector soporte, la fase~2 realiza la resolución secuencial de colisiones y en la fase~3 concluye con el borrado del mapa de bits. La Tabla~\ref{tab:fsm-mod} resume la acciones ejecutadas en cada estado y las condiciones de transición al siguiente.
@@ -850,7 +848,7 @@ De forma complementaria, la Figura~\ref{fig:fsm_samplefxwtmod} presenta el diagr
 
 \begin{figure}[H]
 \centering
-\resizebox{\textwidth}{!}{%
+\resizebox{0.9\textwidth}{!}{%
 \begin{tikzpicture}[
     ->,
     >=Stealth,
@@ -890,7 +888,44 @@ De forma complementaria, la Figura~\ref{fig:fsm_samplefxwtmod} presenta el diagr
 }
 \caption{Diagrama de estados de la unidad de control de \texttt{samplefxwtmod}.}
 \label{fig:fsm_samplefxwtmod}
-\vspace{4pt}
-\raggedright\footnotesize Fuente: Elaboración propia.
 \end{figure}
-\subsubsection{Detección de colisiones}
+
+\paragraph{Fase 1: Pipeline de posiciones}
+Dado que el modulo opera en tiempo fijo, todos los valores candidatos a posicion provenientes del XOF atraviesan tres etapas registradas durante el estado de adquisicion \texttt{P1}, durante este estado se guardan todos las posciones crudas en la memoria posicional destino \texttt{pos\_mem} sin verificar posibles duplicados:
+
+\begin{table}[H]
+\centering
+\footnotesize
+\caption{Etapas del pipeline de la fase 1.}
+\label{tab:pipe-mod}
+\begin{tabular}{l >{\raggedright\arraybackslash}p{10em} >{\raggedright\arraybackslash}p{14em} >{\raggedright\arraybackslash}p{14em}}
+\toprule
+Etapa & Registros & Operación & Observacion \\
+\midrule
+E0 (consumo) & \texttt{s1\_u32}, \texttt{s1\_m}, \texttt{s1\_i} & selecciona la mitad con \texttt{half}; captura $N-i$ e $i$; \texttt{m\_cnt}$\gets$\texttt{m\_cnt}$-1$ & el contador descendente evita un restador \\
+E1 (producto) & \texttt{s2\_mult}, \texttt{s2\_i} & $\mathit{s1\_u32}\times\mathit{s1\_m}$ (32$\times$15 bits, 47 bits) & se calcula en todos los ciclos; \texttt{s2\_v} indica validez \\
+E2 (escritura) & \texttt{wr\_en\_i}, \texttt{wr\_addr\_i}, \texttt{wr\_data\_i} & \texttt{s2\_mult(46..32)} $+$ \texttt{s2\_i}; \texttt{wcnt}$\gets$\texttt{wcnt}$+1$ & escribe $\mathrm{supp}[i]$ en \texttt{position\_mem} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\paragraph{Fase 2: Sustitución de duplicados}
+La fase 2 procesa $k=WT-1,\dots,0$ en tres ciclos por posición. Los tres ciclos son necesarios ya que hay dos lecturas síncronas seguidas: la posición que se lee de \texttt{position\_mem} y que luego se usa como dirección para el bitmap.
+
+\begin{table}[H]
+\centering
+\footnotesize
+\caption{Estados de la fase 2 para una posición $k$.}\label{tab:p2}
+\begin{tabular}{l >{\raggedright\arraybackslash}p{10em} >{\raggedright\arraybackslash}p{16em} >{\raggedright\arraybackslash}p{16em}}
+\toprule
+Estado & Lectura & Acción & Memorias \\
+\midrule
+\texttt{P2\_RD} & \texttt{rd\_addr}$=k$ (combinacional) & dirección cableada al registro de $k$ & \texttt{position\_mem} captura la lectura al final del ciclo \\
+\texttt{P2\_BM} & \texttt{rd\_data}$=\mathrm{supp}[k]$ & $\mathit{cur}\gets$\texttt{rd\_data}; \texttt{bm\_addr}$=$\texttt{rd\_data} & el bitmap captura \texttt{bm\_dout} al final del ciclo \\
+\texttt{P2\_DEC} & \texttt{bm\_dout}$=$ bit ocupado & \texttt{final\_pos}$=(\texttt{bm\_dout}=1)\,?\,k:\mathit{cur}$; \texttt{wr\_en\_i}$\gets1$, \texttt{wr\_data\_i}$\gets$\texttt{final\_pos} & \texttt{bm\_addr}$=$\texttt{final\_pos}, \texttt{bm\_we}$=1$, \texttt{bm\_din}$=1$: se marca el bit \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\paragraph{Fase 3: limpieza del bitmap}
+Finalmente se recorren las posiciones finales con $k$ de $WT-1$ a 0, leyendo \texttt{position\_mem} y escribiendo cero en el bitmap, con el mismo esquema de \texttt{cl\_v} retrasado que en \texttt{samplefxwtrej} utilizando 75 ciclos en \texttt{CLEAN}, uno en \texttt{CLEAN\_END} y \texttt{DONE}.

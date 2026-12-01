@@ -1,0 +1,336 @@
+% =====================================================================
+% Contenido: poly_mul2 y sparse_xor (sin preambulo ni definiciones).
+% Paquetes: amsmath, amssymb, booktabs, algorithm, algpseudocode.
+% Todas las tablas usan tabular (no tabularx), con columnas p{} en
+% fracciones de \linewidth.
+% =====================================================================
+
+\section{Producto disperso$\times$denso: \texttt{poly\_mul2} y \texttt{sparse\_xor}}\label{sec:pm2}
+
+\texttt{poly\_mul2} calcula el producto de un vector disperso (lista de posiciones) por uno o dos vectores densos en $R=\mathbb{F}_2[X]/(X^N-1)$. \texttt{sparse\_xor} complementa el producto sumando un segundo vector disperso a una memoria densa. Ninguno de los dos instancia memorias: exponen su interfaz y el m\'odulo superior conecta \texttt{position\_mem}, \texttt{ram64\_sdp} y \texttt{ram64\_tdp}.
+
+%---------------------------------------------------------------------
+\subsection{Generics, constantes e interfaz de \texttt{poly\_mul2}}
+%---------------------------------------------------------------------
+
+\begin{table}[htbp]
+\centering
+\caption{Generics y constantes derivadas de \texttt{poly\_mul2}.}\label{tab:pm2-gen}
+{\small
+\begin{tabular}{@{}p{0.17\linewidth}p{0.12\linewidth}p{0.55\linewidth}@{}}
+\toprule
+Nombre & Valor & Significado / restricci\'on \\
+\midrule
+\texttt{N} & 17669 & longitud; debe cumplir $N\bmod64\ne0$ (aserci\'on) \\
+\texttt{DUAL} & true & dos productos con el mismo disperso; \texttt{false}: un solo canal \\
+\texttt{POS\_W} & 15 & bits de una posici\'on \\
+\texttt{PA\_W} & 7 & direcci\'on de \texttt{position\_mem}; $n\_pos\le2^{7}-1$ \\
+\texttt{AW} & 9 & direcci\'on de un vector; $2^{AW}\ge W$ (aserci\'on) \\
+\texttt{ACC\_AW} & 10 & direcci\'on del acumulador; $2^{ACC\_AW}\ge2W$ (aserci\'on) \\
+\midrule
+\texttt{WORDS} & 277 & $\lceil N/64\rceil$ \\
+\texttt{SH} & 5 & $N\bmod64$: bits v\'alidos de la \'ultima palabra \\
+\texttt{FOLD\_W} & 276 & $\lfloor N/64\rfloor$: palabra donde empieza el pliegue \\
+\texttt{PASS\_LEN} & 281 & \texttt{WORDS+4}: ciclos por posici\'on \\
+\texttt{ZN} & 276 & palabras que una posici\'on no cubre: $2W-(W+1)$ \\
+\texttt{MASK\_LAST} & \texttt{0x1F} & \texttt{make\_mask(SH)}, 5 bits bajos a 1 \\
+\texttt{NCH} & 2 / 1 & n\'umero de canales (\texttt{DUAL}) \\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+\begin{table}[htbp]
+\centering
+\caption{Puertos de \texttt{poly\_mul2}.}\label{tab:pm2-port}
+{\footnotesize
+\begin{tabular}{@{}p{0.21\linewidth}p{0.06\linewidth}p{0.07\linewidth}p{0.52\linewidth}@{}}
+\toprule
+Puerto & Dir. & Bits & Descripci\'on \\
+\midrule
+\texttt{clk}, \texttt{rst} & in & 1 & reloj y reset s\'incrono \\
+\texttt{start} & in & 1 & pulso; solo con \texttt{ready=1}; captura \texttt{n\_pos} \\
+\texttt{n\_pos} & in & 7 & n\'umero de posiciones, $\ge1$ \\
+\texttt{ready}, \texttt{done} & out & 1 & libre (\texttt{state=S\_IDLE}); pulso de fin con resultados ya escritos \\
+\texttt{pos\_addr} & out & 7 & direcci\'on de \texttt{position\_mem} \\
+\texttt{pos\_data} & in & 15 & posici\'on le\'ida (latencia 1) \\
+\texttt{dense\_addr} & out & 9 & direcci\'on com\'un de las memorias densas A y B \\
+\texttt{dense\_a\_data}, \texttt{dense\_b\_data} & in & 64 & palabra densa de cada canal (latencia 1) \\
+\texttt{acc\_addr1}, \texttt{acc\_we1} & out & 10, 1 & puerto 1 de los acumuladores: lectura y puesta a cero \\
+\texttt{acc\_din1} & out & 64 & siempre 0 (a \texttt{din\_1} de ambas RAM) \\
+\texttt{acc\_addr2}, \texttt{acc\_we2} & out & 10, 1 & puerto 2: escritura y lectura alta del pliegue \\
+\texttt{accA\_din2}, \texttt{accB\_din2} & out & 64 & dato a escribir en el acumulador de cada canal \\
+\texttt{accX\_dout1}, \texttt{accX\_dout2} & in & 64 & lecturas de los puertos 1 y 2 ($X\in\{A,B\}$) \\
+\texttt{res\_we}, \texttt{res\_addr} & out & 1, 9 & escritura com\'un en las memorias de resultado \\
+\texttt{res\_a\_data}, \texttt{res\_b\_data} & out & 64 & palabra de resultado de cada canal ($B=0$ si \texttt{DUAL=false}) \\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+%---------------------------------------------------------------------
+\subsection{Conexi\'on con las memorias}
+%---------------------------------------------------------------------
+
+\begin{table}[htbp]
+\centering
+\caption{Memorias que conecta el m\'odulo superior a \texttt{poly\_mul2}.}\label{tab:pm2-mem}
+{\small
+\begin{tabular}{@{}p{0.17\linewidth}p{0.17\linewidth}p{0.50\linewidth}@{}}
+\toprule
+Memoria & Instancia & Conexi\'on \\
+\midrule
+Posiciones & \texttt{position\_mem} & \texttt{rd\_addr}$\leftarrow$\texttt{pos\_addr}; \texttt{pos\_data}$\leftarrow$\texttt{dout} \\
+Densos A y B & 2 $\times$ \texttt{ram64\_sdp} & misma \texttt{raddr}$\leftarrow$\texttt{dense\_addr}; \texttt{rdata}$\to$\texttt{dense\_X\_data} \\
+Acumulador de cada canal & 2 $\times$ \texttt{ram64\_tdp} (554) & puerto 1: \texttt{addr\_1}, \texttt{we\_1}, \texttt{din\_1}$\leftarrow$\texttt{acc\_*1}, \texttt{dout\_1}$\to$\texttt{accX\_dout1}; puerto 2: \texttt{addr\_2}, \texttt{we\_2}$\leftarrow$\texttt{acc\_*2}, \texttt{din\_2}$\leftarrow$\texttt{accX\_din2}, \texttt{dout\_2}$\to$\texttt{accX\_dout2} \\
+Resultados A y B & 2 $\times$ \texttt{ram64\_sdp} & misma \texttt{waddr}$\leftarrow$\texttt{res\_addr} y \texttt{we}$\leftarrow$\texttt{res\_we}; \texttt{wdata}$\leftarrow$\texttt{res\_X\_data} \\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+Las dos RAM de acumulador se direccionan igual (solo cambian los datos), igual que las dos densas y las dos de resultado. Cada \texttt{ram64\_tdp} tiene profundidad exacta 554, as\'i que \texttt{acc\_addr} nunca debe superar 553.
+
+\begin{table}[htbp]
+\centering
+\caption{Uso de los puertos del acumulador por fase.}\label{tab:pm2-ports}
+{\small
+\begin{tabular}{@{}p{0.27\linewidth}p{0.30\linewidth}p{0.27\linewidth}@{}}
+\toprule
+Fase & Puerto 1 & Puerto 2 \\
+\midrule
+Pasada 1 (\texttt{fp=1}) & escribe 0 en las 276 palabras no cubiertas ($\texttt{acc\_we1}=1$) & escribe $f_k$ (sin leer) \\
+Pasadas siguientes & lee \texttt{acc[off+k]} & escribe \texttt{acc[off+k]} \\
+Pliegue & lee las palabras bajas $0..W-1$ & lee las altas $F..F+W$ \\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+%---------------------------------------------------------------------
+\subsection{Funcionamiento de doble canal}
+%---------------------------------------------------------------------
+
+Con \texttt{DUAL=true} se calculan a la vez $\mathit{res}_A=y\cdot d_A$ y $\mathit{res}_B=y\cdot d_B$ con el \emph{mismo} disperso $y$. Todo lo que depende solo de las posiciones es com\'un: el contador de posici\'on y de pasada, \texttt{off}, \texttt{bsh}, las direcciones y habilitaciones de los acumuladores, las banderas de validez del pipeline y las direcciones de resultado. Lo que depende de los datos se replica por canal con un arreglo \texttt{arr64} y bucles \texttt{for c in 0 to NCH-1}.
+
+\begin{table}[htbp]
+\centering
+\caption{Recursos compartidos y replicados entre canales.}\label{tab:pm2-dual}
+{\small
+\begin{tabular}{@{}p{0.40\linewidth}p{0.50\linewidth}@{}}
+\toprule
+Compartido & Replicado por canal \\
+\midrule
+FSM, \texttt{m}, \texttt{ft}, \texttt{pidx}, \texttt{off}, \texttt{bsh}, \texttt{fp}, \texttt{za}, \texttt{zc} & palabra densa (\texttt{dense\_d(c)}) \\
+\texttt{v1..v3}, \texttt{a1..a3}, \texttt{first1}, \texttt{last1} & \texttt{prev\_r}, \texttt{f1\_r} (desplazador de embudo) y \texttt{accn\_r} (XOR) \\
+\texttt{acc\_addr1/2}, \texttt{acc\_we1/2}, \texttt{acc\_din1}=0 & RAM de acumulador (\texttt{din2}, \texttt{dout1}, \texttt{dout2}) \\
+\texttt{dense\_addr}, \texttt{res\_we}, \texttt{res\_addr} & \texttt{prevb\_r}, \texttt{rr\_r} y memorias de resultado y densas \\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+Se usa en cifrado para obtener $r_2\cdot h$ y $r_2\cdot s$ en un solo recorrido de las posiciones de $r_2$: la latencia es la de un producto y se evita repetir el control y la lectura de posiciones. Con \texttt{DUAL=false}, \texttt{NCH=1}, las salidas del canal B quedan en cero (\texttt{accB\_din2} por defecto y \texttt{res\_b\_data <= (others=>'0')}) y las entradas B no se usan. La selecci\'on se hace con \texttt{generate} (\texttt{gen\_dual}, \texttt{gen\_single}).
+
+%---------------------------------------------------------------------
+\subsection{Arquitectura: fases y pipeline}
+%---------------------------------------------------------------------
+
+\textbf{Fase 1}, por cada posici\'on: una palabra por ciclo, pipeline de cuatro etapas, $\mathit{PASS\_LEN}=W+4=281$ ciclos por posici\'on. La posici\'on siguiente se lee por adelantado durante la pasada, y no hay burbuja entre posiciones.
+
+\begin{table}[htbp]
+\centering
+\caption{Etapas del pipeline de la fase 1 para la palabra $k$ (ciclo $t$ de emisi\'on).}\label{tab:pm2-pipe}
+{\small
+\begin{tabular}{@{}p{0.07\linewidth}p{0.10\linewidth}p{0.60\linewidth}@{}}
+\toprule
+Etapa & Ciclo & Acci\'on \\
+\midrule
+E0 & $t$ & \texttt{dense\_addr=m}; se registran \texttt{a1 <= off+m}, \texttt{v1}, \texttt{first1} ($m=0$), \texttt{last1} ($m=W$), \texttt{fp1} \\
+E1 & $t+1$ & llega \texttt{dense\_data}; \texttt{f1\_r <= (D[k]<<b) | (D[k-1]>>(64-b))}; \texttt{prev\_r <= D[k]}; se presenta \texttt{acc\_addr1=a1} (lectura) \\
+E2 & $t+2$ & \texttt{accn\_r <= (fp2 ? 0 : acc\_dout1) xor f1\_r} \\
+E3 & $t+3$ & \texttt{acc\_addr2=a3}, \texttt{acc\_we2=v3}, \texttt{din2=accn\_r}: se escribe \texttt{acc[off+k]} \\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+Se emiten $W+1=278$ palabras por pasada ($m=0..W$); en $m>W$ \texttt{v1=0}, y \texttt{dense\_addr} se mantiene en $W-1$ mientras $m\ge W$ para no direccionar fuera de la RAM de 277 palabras. La palabra $k=W$ usa $\texttt{curw}=0$ (\texttt{last1}).
+
+\textbf{Fase 2} (pliegue): 280 ciclos, solo lecturas, dos por ciclo: el puerto 1 lee $L_j$ y el 2 lee $L_{F+j}$ y $L_{F+j+1}$ en ciclos consecutivos (\texttt{prevb\_r} guarda la anterior). Cada $\mathit{res}_j$ se registra (\texttt{rr\_r}, \texttt{rj}, \texttt{rv}) y se escribe un ciclo despu\'es; la \'ultima palabra se enmascara con \texttt{MASK\_LAST}.
+
+\textbf{Latencia} \texttt{start}$\to$\texttt{done}: $n\_pos\cdot(W+4)+(W+6)=281\,n\_pos+283$ ciclos (seg\'un el comentario del m\'odulo): 18\,829 para $n\_pos=66$ y 21\,358 para 75.
+
+%---------------------------------------------------------------------
+\subsection{M\'aquina de estados de \texttt{poly\_mul2}}
+%---------------------------------------------------------------------
+
+\begin{table}[htbp]
+\centering
+\caption{Estados de \texttt{poly\_mul2}.}\label{tab:pm2-fsm}
+{\footnotesize
+\begin{tabular}{@{}p{0.11\linewidth}p{0.55\linewidth}p{0.22\linewidth}@{}}
+\toprule
+Estado & Acciones & Siguiente \\
+\midrule
+\texttt{S\_IDLE} & \texttt{ready=1}; \texttt{rv<=0}. Si \texttt{start}: \texttt{npos<=n\_pos}, \texttt{pidx<=0}, \texttt{pa<=0}, \texttt{v1..v3<=0} & \texttt{S\_LP0} si \texttt{start}; si no, \texttt{S\_IDLE} \\
+\texttt{S\_LP0} & \texttt{pos\_addr=0} presentada (la memoria captura) & \texttt{S\_LP1} \\
+\texttt{S\_LP1} & \texttt{pos\_data}=posici\'on 0: \texttt{off<=pos(14..6)}, \texttt{bsh<=pos(5..0)}; \texttt{m<=0}; \texttt{pa<=1} (adelanta la 1); \texttt{fp<=1}; \texttt{zc<=0}; \texttt{za<=0} si $\mathit{off}\ne0$, si no \texttt{WORDS+1} & \texttt{S\_ACC} \\
+\texttt{S\_ACC} & cada ciclo: etapas E0--E3; en pasada 1 pone a cero las palabras no cubiertas (\texttt{zc<ZN}) saltando la zona cubierta; en $m=1$ captura \texttt{off\_n}, \texttt{bsh\_n} de \texttt{pos\_data}. En $m=\mathit{PASS\_LEN}-1$: si no es la \'ultima posici\'on, \texttt{pidx++}, \texttt{off<=off\_n}, \texttt{bsh<=bsh\_n}, \texttt{m<=0}, \texttt{pa<=pidx+2}, \texttt{fp<=0}; si no, \texttt{ft<=0}. En otro caso \texttt{m++} & \texttt{S\_ACC}; \texttt{S\_FOLD} tras la \'ultima posici\'on \\
+\texttt{S\_FOLD} & \texttt{acc\_addr1=ft-1} ($1\le ft\le W$), \texttt{acc\_addr2=F+ft} ($ft\le W$); \texttt{prevb\_r<=dout2}; \texttt{rv<=0}. Si $2\le ft\le W+1$: $j=ft-2$, \texttt{rr\_r <= dout1 xor hj} (mascara si $j=W-1$), \texttt{rj<=j}, \texttt{rv<=1}; \texttt{ft++} & \texttt{S\_DONE} cuando $ft=W+2$; si no, \texttt{S\_FOLD} \\
+\texttt{S\_DONE} & \texttt{done=1}; la \'ultima escritura de resultado termin\'o en el ciclo anterior & \texttt{S\_IDLE} \\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+Con \texttt{rst=1}: \texttt{state<=S\_IDLE}, \texttt{m}, \texttt{ft}, \texttt{pidx}, \texttt{pa}, banderas y \texttt{rv} a cero; no se limpian ni los datos ni las memorias, de modo que \texttt{ready=1} nada m\'as salir del reset.
+
+\begin{algorithm}[htbp]
+\caption{FSM de \texttt{poly\_mul2}}\label{alg:pm2-fsm}
+{\small
+\begin{algorithmic}[1]
+\State \textbf{estado} \texttt{S\_IDLE}\textbf{:}
+\If{$\mathit{start}=1$} \State $\mathit{npos}\gets n\_pos$;\ $\mathit{pidx}\gets0$;\ $\mathit{pa}\gets0$;\ $v_1,v_2,v_3\gets0$;\ $\mathit{state}\gets$ \texttt{S\_LP0} \EndIf
+\State \textbf{estado} \texttt{S\_LP0}\textbf{:}\ $\mathit{state}\gets$ \texttt{S\_LP1}
+\State \textbf{estado} \texttt{S\_LP1}\textbf{:}
+\State \hspace{1em}$\mathit{off}\gets\mathit{pos}[14..6]$;\ $\mathit{bsh}\gets\mathit{pos}[5..0]$;\ $m\gets0$;\ $\mathit{pa}\gets1$;\ $\mathit{fp}\gets1$;\ $\mathit{zc}\gets0$
+\State \hspace{1em}$\mathit{za}\gets(\mathit{off}\ne0)\,?\,0:W+1$;\ $\mathit{state}\gets$ \texttt{S\_ACC}
+\State \textbf{estado} \texttt{S\_ACC}\textbf{:}
+\If{$m\le W$} \State $v_1\gets1$;\ $a_1\gets\mathit{off}+m$ \Else \State $v_1\gets0$ \EndIf
+\State $\mathit{first}_1\gets(m=0)$;\ $\mathit{last}_1\gets(m=W)$;\ $\mathit{fp}_1\gets\mathit{fp}$
+\If{$v_1=1$} \Comment{E1: embudo}
+  \For{$c\gets0$ \textbf{to} $NCH-1$}
+    \State $\mathit{cur}\gets(\mathit{last}_1)\,?\,0:D_c$;\ $\mathit{prev}\gets(\mathit{first}_1)\,?\,0:\mathit{prev\_r}_c$
+    \State $f1_c\gets(\mathit{cur}\ll\mathit{bsh})\lor(\mathit{prev}\gg(64-\mathit{bsh}))$;\ $\mathit{prev\_r}_c\gets\mathit{cur}$
+  \EndFor
+\EndIf
+\State $v_2\gets v_1$;\ $a_2\gets a_1$;\ $\mathit{fp}_2\gets\mathit{fp}_1$
+\For{$c\gets0$ \textbf{to} $NCH-1$} \Comment{E2: XOR}
+  \State $\mathit{accn}_c\gets(\mathit{fp}_2=1)\,?\,f1_c:(\mathit{dout1}_c\oplus f1_c)$
+\EndFor
+\State $v_3\gets v_2$;\ $a_3\gets a_2$ \Comment{E3: escritura \texttt{acc[a3]<=accn} si $v_3$ (combinacional)}
+\If{$\mathit{fp}=1\wedge\mathit{zc}<ZN$} \State $\mathit{zc}\gets\mathit{zc}+1$;\ $\mathit{za}\gets(\mathit{za}+1=\mathit{off})\,?\,\mathit{off}+W+1:\mathit{za}+1$ \EndIf
+\If{$m=1$} \State $\mathit{off\_n}\gets\mathit{pos}[14..6]$;\ $\mathit{bsh\_n}\gets\mathit{pos}[5..0]$ \EndIf
+\If{$m=\mathit{PASS\_LEN}-1$}
+  \If{$\mathit{pidx}=\mathit{npos}-1$} \State $\mathit{ft}\gets0$;\ $\mathit{state}\gets$ \texttt{S\_FOLD}
+  \Else \State $\mathit{pidx}\gets\mathit{pidx}+1$;\ $\mathit{off}\gets\mathit{off\_n}$;\ $\mathit{bsh}\gets\mathit{bsh\_n}$;\ $m\gets0$;\ $\mathit{pa}\gets\mathit{pidx}+2$;\ $\mathit{fp}\gets0$ \EndIf
+\Else \State $m\gets m+1$ \EndIf
+\State \textbf{estado} \texttt{S\_FOLD}\textbf{:}
+\State $\mathit{prevb}_c\gets\mathit{dout2}_c$;\ $\mathit{rv}\gets0$
+\If{$2\le \mathit{ft}\le W+1$}
+  \State $j\gets \mathit{ft}-2$
+  \For{$c\gets0$ \textbf{to} $NCH-1$}
+    \State $\mathit{hj}\gets(\mathit{prevb}_c\gg SH)\lor(\mathit{dout2}_c\ll(64-SH))$;\ $\mathit{rr}_c\gets\mathit{dout1}_c\oplus\mathit{hj}$
+    \If{$j=W-1$} \State $\mathit{rr}_c\gets\mathit{rr}_c\land\mathit{MASK\_LAST}$ \EndIf
+  \EndFor
+  \State $\mathit{rj}\gets j$;\ $\mathit{rv}\gets1$
+\EndIf
+\If{$\mathit{ft}=W+2$} \State $\mathit{state}\gets$ \texttt{S\_DONE} \Else \State $\mathit{ft}\gets\mathit{ft}+1$ \EndIf
+\State \textbf{estado} \texttt{S\_DONE}\textbf{:}\ $\mathit{state}\gets$ \texttt{S\_IDLE} \Comment{\texttt{done=1}}
+\end{algorithmic}}
+\end{algorithm}
+
+%---------------------------------------------------------------------
+\subsection{Decisiones de dise\~no y de VHDL}
+%---------------------------------------------------------------------
+
+\begin{table}[htbp]
+\centering
+\caption{Decisiones de dise\~no de \texttt{poly\_mul2} y su relaci\'on con el \'algebra.}\label{tab:pm2-dec}
+{\footnotesize
+\begin{tabular}{@{}p{0.20\linewidth}p{0.36\linewidth}p{0.32\linewidth}@{}}
+\toprule
+Decisi\'on & VHDL & Motivo \\
+\midrule
+Descomposici\'on de $p$ por bits & \texttt{pos\_data(14 downto 6)} y \texttt{(5 downto 0)} & $p=64\,\mathit{off}+b$ sin divisor; \texttt{off} de 9 bits \\
+Embudo con palabra extra & \texttt{shift\_left(curw,bsh) or shift\_right(prevw,64-bsh)}, $k=0..W$ & el producto desplazado ocupa $W+1$ palabras; no hay caso especial para $b=0$ porque \texttt{shift\_right} de 64 bits por 64 da cero \\
+Sin limpieza del acumulador & primera pasada con \texttt{fp}: \texttt{accn\_r <= f1\_r} y puesta a cero por el puerto 1 de las 276 palabras no cubiertas & la suma parte de $L=0$ sin barrido; \texttt{ready=1} tras el reset y se tolera basura de la multiplicaci\'on anterior \\
+Posici\'on siguiente por adelantado & \texttt{off\_n}, \texttt{bsh\_n} capturados en $m=1$; \texttt{pa <= pidx+2} & oculta la latencia de \texttt{position\_mem}; sin burbuja entre posiciones \\
+Dependencia entre pasadas & \texttt{PASS\_LEN = WORDS + 4} & una pasada solo lee un acumulador ya escrito por la anterior. El comentario indica que con \texttt{WORDS+2} falla en el modelo ciclo a ciclo; la causa exacta de los 2 ciclos de margen conviene documentarla con ese modelo \\
+Reparto de puertos & puerto 1: lectura y ceros; puerto 2: escritura (y lectura alta en el pliegue) & una lectura y una escritura por ciclo en fase 1, dos lecturas en fase 2, sin conflictos \\
+Direcci\'on fuera de rango evitada & \texttt{dense\_addr <= (m<WORDS) ? m : WORDS-1} & la RAM densa tiene profundidad exacta 277 \\
+Pliegue en el bit $N$ & constantes \texttt{SH}, \texttt{FOLD\_W}; \texttt{MASK\_LAST <= make\_mask(SH)} (elaboraci\'on) & $N$ no es m\'ultiplo de 64; se desplaza $SH$ y $64-SH$ y se enmascara la \'ultima palabra; la aserci\'on exige $N\bmod64\ne0$ \\
+Control combinacional de puertos & proceso con lista de sensibilidad; direcciones desde registros (\texttt{a1}, \texttt{a3}, \texttt{za}) mediante un mux & el control de las dos RAM de acumulador es id\'entico en ambos canales \\
+Sin memorias internas & solo interfaz; las instancias van en el top & las memorias se comparten con otros m\'odulos y el mux se resuelve fuera \\
+Aserciones de elaboraci\'on & \texttt{assert 2**AW >= WORDS}, \texttt{2**ACC\_AW >= 2*WORDS}, \texttt{N mod 64 /= 0} & detectan configuraciones inconsistentes al sintetizar \\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+%---------------------------------------------------------------------
+\subsection{M\'odulo complementario \texttt{sparse\_xor}}
+%---------------------------------------------------------------------
+
+\textbf{Funci\'on.} Para cada posici\'on $p$ de \texttt{position\_mem} invierte ese bit en una memoria densa: $m\leftarrow m\oplus\sum_{p\in S}X^p$, es decir, suma un disperso a un denso en $R$. Posici\'on $p\to$ palabra $p/64$ y bit $p\bmod64$ (mismo orden que \texttt{poly\_mul2} y \texttt{sample\_vect}). Las posiciones deben ser $<N$ (la cola de la \'ultima palabra no se toca) y una posici\'on repetida se cancelar\'ia, como en el XOR matem\'atico. Seg\'un los comentarios del m\'odulo se usa en \emph{keygen} ($s=y\cdot h\oplus x$), en el cifrado ($u=r_2\cdot h\oplus r_1$ y el t\'ermino con $e$ en $v$) y en el c\'alculo de $v$ (el XOR denso con \texttt{cm} es aparte).
+
+\begin{table}[htbp]
+\centering
+\caption{Generics y puertos de \texttt{sparse\_xor}.}\label{tab:sx-if}
+{\footnotesize
+\begin{tabular}{@{}p{0.20\linewidth}p{0.07\linewidth}p{0.08\linewidth}p{0.45\linewidth}@{}}
+\toprule
+Nombre & Dir. & Valor / bits & Descripci\'on \\
+\midrule
+\texttt{POS\_W} & gen. & 15 & bits de una posici\'on \\
+\texttt{PA\_W} & gen. & 7 & direcci\'on de \texttt{pos\_mem} \\
+\texttt{AW} & gen. & 9 & direcci\'on de la memoria densa \\
+\midrule
+\texttt{clk}, \texttt{rst} & in & 1 & reloj y reset s\'incrono \\
+\texttt{start}, \texttt{n\_pos} & in & 1, 7 & pulso (solo con \texttt{ready=1}) y n\'umero de posiciones, $\ge1$ \\
+\texttt{ready}, \texttt{done} & out & 1 & libre; pulso de fin \\
+\texttt{pos\_addr}, \texttt{pos\_data} & out/in & 7, 15 & lectura de \texttt{position\_mem} (latencia 1) \\
+\texttt{mem\_we}, \texttt{mem\_addr} & out & 1, 9 & escritura y direcci\'on de la memoria destino \\
+\texttt{mem\_din} & out & 64 & palabra con el bit invertido (registro \texttt{wdata}) \\
+\texttt{mem\_dout} & in & 64 & palabra le\'ida (latencia 1) \\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+\begin{table}[htbp]
+\centering
+\caption{Estados de \texttt{sparse\_xor}.}\label{tab:sx-fsm}
+{\footnotesize
+\begin{tabular}{@{}p{0.11\linewidth}p{0.55\linewidth}p{0.22\linewidth}@{}}
+\toprule
+Estado & Acciones & Siguiente \\
+\midrule
+\texttt{S\_IDLE} & \texttt{ready=1}. Si \texttt{start}: \texttt{npos<=n\_pos}, \texttt{idx<=0}, \texttt{pa<=0} & \texttt{S\_L0} si \texttt{start} \\
+\texttt{S\_L0} & \texttt{pos\_addr=0} presentada & \texttt{S\_L1} \\
+\texttt{S\_L1} & \texttt{pos\_data}=posici\'on 0: \texttt{wi<=pos(14..6)}, \texttt{bi<=pos(5..0)} & \texttt{S\_RD0} \\
+\texttt{S\_RD0} & \texttt{mem\_addr=wi} presentada (lectura); \texttt{pa<=idx+1} (adelanta la siguiente) & \texttt{S\_RD1} \\
+\texttt{S\_RD1} & \texttt{mem\_dout} v\'alido: \texttt{wdata <= mem\_dout xor onehot(bi)} & \texttt{S\_WR} \\
+\texttt{S\_WR} & \texttt{mem\_we=1}: se escribe \texttt{wdata} en \texttt{wi}. Si $\mathit{idx}<\mathit{npos}-1$: \texttt{idx++}, \texttt{wi}, \texttt{bi} $\gets$ posici\'on siguiente (ya en \texttt{pos\_data}) & \texttt{S\_RD0}; \texttt{S\_DONE} si $\mathit{idx}=\mathit{npos}-1$ \\
+\texttt{S\_DONE} & \texttt{done=1} & \texttt{S\_IDLE} \\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+\begin{algorithm}[htbp]
+\caption{FSM de \texttt{sparse\_xor}}\label{alg:sx-fsm}
+{\small
+\begin{algorithmic}[1]
+\State \textbf{estado} \texttt{S\_IDLE}\textbf{:}\ \textbf{si} $\mathit{start}$: $\mathit{npos}\gets n\_pos$;\ $\mathit{idx}\gets0$;\ $\mathit{pa}\gets0$;\ $\mathit{state}\gets$ \texttt{S\_L0}
+\State \textbf{estado} \texttt{S\_L0}\textbf{:}\ $\mathit{state}\gets$ \texttt{S\_L1}
+\State \textbf{estado} \texttt{S\_L1}\textbf{:}\ $\mathit{wi}\gets\mathit{pos}[14..6]$;\ $\mathit{bi}\gets\mathit{pos}[5..0]$;\ $\mathit{state}\gets$ \texttt{S\_RD0}
+\State \textbf{estado} \texttt{S\_RD0}\textbf{:}\ $\mathit{pa}\gets\mathit{idx}+1$;\ $\mathit{state}\gets$ \texttt{S\_RD1}
+\State \textbf{estado} \texttt{S\_RD1}\textbf{:}\ $\mathit{wdata}\gets\mathit{mem\_dout}\oplus(1\ll\mathit{bi})$;\ $\mathit{state}\gets$ \texttt{S\_WR}
+\State \textbf{estado} \texttt{S\_WR}\textbf{:} \Comment{\texttt{mem\_we=1}}
+\If{$\mathit{idx}=\mathit{npos}-1$} \State $\mathit{state}\gets$ \texttt{S\_DONE}
+\Else \State $\mathit{idx}\gets\mathit{idx}+1$;\ $\mathit{wi}\gets\mathit{pos}[14..6]$;\ $\mathit{bi}\gets\mathit{pos}[5..0]$;\ $\mathit{state}\gets$ \texttt{S\_RD0} \EndIf
+\State \textbf{estado} \texttt{S\_DONE}\textbf{:}\ $\mathit{state}\gets$ \texttt{S\_IDLE}
+\end{algorithmic}}
+\end{algorithm}
+
+\textbf{Decisiones de dise\~no.} (i) Tres ciclos por posici\'on (\texttt{S\_RD0}, \texttt{S\_RD1}, \texttt{S\_WR}): la lectura de la memoria destino es s\'incrona y la modificaci\'on-escritura va registrada en \texttt{wdata}. (ii) La posici\'on siguiente se lee durante \texttt{S\_RD0}/\texttt{S\_RD1} y est\'a en \texttt{pos\_data} en \texttt{S\_WR}, as\'i que no hay estados de espera. (iii) No hay riesgo de lectura tras escritura: la escritura termina al final de \texttt{S\_WR} y la siguiente lectura se presenta en \texttt{S\_RD0}, aunque las dos posiciones caigan en la misma palabra. (iv) El bit se invierte con un vector \emph{one-hot} (\texttt{oh(bi) := '1'}) y un XOR, sin desplazadores. (v) Latencia: $3\,n\_pos+3$ ciclos (seg\'un el comentario): 201 para 66 y 228 para 75. Requiere $n\_pos\ge1$.
+
+\textbf{Conexi\'on con las memorias.} La memoria destino suele ser la de resultado de \texttt{poly\_mul2} (\texttt{res\_*}), de modo que el top debe multiplexar su escritura entre \texttt{poly\_mul2} y \texttt{sparse\_xor}. Como \texttt{ram64\_sdp} tiene puertos de lectura y escritura separados, \texttt{mem\_addr} se conecta a \texttt{raddr} y \texttt{waddr}, y \texttt{mem\_dout} sale de \texttt{rdata}; lectura y escritura de una posici\'on ocurren en ciclos distintos, as\'i que no coinciden en la misma direcci\'on y ciclo. El puerto de lectura de \texttt{position\_mem} lo comparten el muestreador, \texttt{poly\_mul2} y \texttt{sparse\_xor}, con un mux que activa solo el que est\'e en curso.
+
+\begin{table}[htbp]
+\centering
+\caption{Uso previsto en el flujo (seg\'un los comentarios de los m\'odulos) y latencia en ciclos.}\label{tab:uso}
+{\small
+\begin{tabular}{@{}p{0.14\linewidth}p{0.36\linewidth}p{0.20\linewidth}p{0.14\linewidth}@{}}
+\toprule
+Operaci\'on & \texttt{poly\_mul2} & \texttt{sparse\_xor} & Ciclos \\
+\midrule
+Keygen & $y\cdot h$, \texttt{DUAL=false}, 66 posiciones & $\oplus\,x$ (66) & 18\,829 + 201 \\
+Cifrado & $r_2\cdot h$ y $r_2\cdot s$, \texttt{DUAL=true}, 75 posiciones & $\oplus\,r_1$ en A y $\oplus\,e$ en B (75 cada uno) & 21\,358 + 2$\times$228 \\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+\textbf{Observaciones.} (a) Las posiciones de \texttt{n\_pos} deben ser $\ge1$; con 0 la FSM recorrer\'ia posiciones inexistentes. (b) \texttt{pidx+2} se trunca a \texttt{PA\_W} bits, lo que es inocuo mientras $n\_pos$ sea menor que 127. (c) La causa exacta de que \texttt{PASS\_LEN} necesite \texttt{WORDS+4} se apoya en el modelo ciclo a ciclo del autor y no la pude reproducir de forma independiente.

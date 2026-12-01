@@ -187,15 +187,7 @@
 \renewcommand{\cftchapaftersnum}{.}
 
 % Ajuste limpio de espacio entre capítulos en LOF y LOT
-\preto\figure{%
-  \ifnum\value{figure}=0\addtocontents{lof}{\vskip-10pt}\fi
-}
-\preto\table{%
-  \ifnum\value{table}=0\addtocontents{lot}{\vskip-10pt}\fi
-}
-\preto\section{%
-  \ifnum\value{section}=0\addtocontents{toc}{\vskip+10pt}\fi
-}
+
 
 % Anexos
 \usepackage[titletoc]{appendix}

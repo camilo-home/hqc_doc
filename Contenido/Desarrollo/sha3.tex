@@ -107,7 +107,7 @@ La Figura~\ref{fig:jerarquia_keccak_sponge} muestra la organización jerárquica
 
 \begin{figure}[H]
 \centering
-\resizebox{\textwidth}{!}{%
+\resizebox{0.9\textwidth}{!}{%
 \begin{tikzpicture}[
     >=Stealth,
     font=\footnotesize,
@@ -285,14 +285,13 @@ El comportamiento secuencial de la unidad de control de \texttt{keccak\_sponge} 
           (pwait)  edge[dashed, out=25, in=-155] node[above=2pt, lbl, pos=0.36] {\texttt{c\_done} (\texttt{ret=S\_SQUEEZE})} (sqz);
 \end{tikzpicture}%
 }
-\caption{Diagrama de estados de la unidad de control de \texttt{keccak\_sponge} (las líneas discontinuas representan el retorno dinámico según \texttt{ret\_state}; se omite la transición global de \texttt{abort})}
+\caption{Diagrama de estados de la unidad de control de \texttt{keccak\_sponge}.}
 \label{fig:fsm_keccak}
 \vspace{4pt}
-\raggedright\footnotesize Fuente: Elaboración propia.
+\raggedright\footnotesize Nota: Las líneas discontinuas representan el retorno dinámico según \texttt{ret\_state}, también se omite la transición global de \texttt{abort}. \\ Fuente: Elaboración propia. 
 \end{figure}
 
 \subsection{Verificación funcional}
-
 La validación funcional del bloque se llevó a cabo de forma jerárquica tomando como referencia oficial los vectores de prueba de respuesta conocida (\textit{Known Answer Tests}, KAT) publicados por el equipo desarrollador de Keccak en el repositorio \textit{eXtended Keccak Code Package} (XKCP) Disponible en: \url{https://github.com/XKCP/XKCP.git}. El proceso de verificación en simulación RTL se dividió en dos etapas:
 
 \begin{enumerate}
