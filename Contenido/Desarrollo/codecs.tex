@@ -1,0 +1,93 @@
+\section{CÓDIGOS CONCATENADOS REED-SOLOMON Y REED-MULLER}
+Para la etapa de corrección de errores de HQC-128 en VHDL, se partió de núcleos parametrizables de código abierto disponibles en repositorios públicos, los cuales fueron adaptados tanto en estructura como en algoritmo para cumplir con los parámetros y establecidos en la especificación de HQC.
+
+\subsection{Códec Reed-Solomon ($\mathcal{C}_{\text{RS}}[46, 16, 31]$)}
+Para el código externo se tomó como referencia el par de codificador y decodificador parametrizable \texttt{rs\_codec}\footnote{Disponible en: \url{https://github.com/mateusgs/rs_codec}}, que se basa en aritmética sobre campos finitos $\mathbb{F}_{2^m}$. Dado que HQC-128 opera sobre $\mathbb{F}_{2^8}$ definido por el polinomio primitivo $p(x) = x^8 + x^4 + x^3 + x^2 + 1$ (0x11D), con capacidad de corrección de hasta $t = 15$ errores de byte, se realizaron las siguientes adaptaciones:
+
+
+\paragraph{Generación automatizada de tablas en $\mathbb{F}_{2^8}$} Se ejecutaron los scripts de generación en Python incluidos en el repositorio para recalcular y reescribir las memorias de solo lectura (ROM) de constantes algebraicas (tablas de logaritmos, antilogaritmos, raíces del polinomio generador $g(x)$ y factores de escala para el algoritmo de Forney) correspondientes a la siguiente configuración:
+\begin{itemize}
+    \item $\mathcal{RS}[46, 16]$, es decir, 16 símbolos de datos con 30 símbolos de paridad.
+    \item Campo finito de Galois $\text{GF}(2^8)$, es decir, longitud de palabra $m = 8$.
+    \item Polinomio primitivo = 285, 0x11D en hexadecimal, 100011101 en binario ($x^8 + x^4 + x^3 + x^2 + 1$).
+    \item Elemento primitivo $\alpha = 0x02$, 00000010 en binario equivalente al polinomio $\alpha = x \text{ en } \mathbb{F}_{2^8}$.
+    \item Primera raíz consecutiva (FCR) = 1, el polinomio generador abarca $\alpha^i$ con $i \in {1,2,...,2t}$, con $2t = 30$.
+\end{itemize}
+
+\paragraph{Ajuste de parámetros genéricos} Se modificaron los parámetros \texttt{generic} en las entidades de codificación y decodificación (\textit{word width}, longitud de bloque $N=46$, longitud de mensaje $K=16$, número de símbolos de paridad $2t=30$ y campo finito $GF_256$) para sincronizar el flujo de bytes con las memorias internas de HQC y garantizar el procesamiento sin errores de longitud en registros de entrada o salida.
+
+\paragraph{Decodificación} El decodificador mantiene la cadena clásica de cuatro etapas: cálculo de $2t=30$ síndromes, obtención del polinomio localizador de errores $\sigma(x)$ con el algoritmo de Berlekamp-Massey, búsqueda de raíces de Chien y cálculo de magnitudes de error mediante el algoritmo de Forney.
+
+\subsection{Códec Reed-Muller Triplicado ($\mathcal{C}_{\text{RM}}[384, 8, 192]$)}
+
+Para el código interno $\mathcal{C}_{\text{RM}}(1,7)$ se utilizó como base el núcleo \texttt{Reed-Muller-Decoder}\footnote{Disponible en: \url{https://github.com/piliguori/Reed-Muller-Decoder}}, aplicando modificaciones necesarias tanto en el codificador como en el decodificador para satisfacer los requerimientos de HQC-128:
+
+\paragraph{Codificador con triplicación}Se conservó la estructura combinacional del codificador $\mathcal{C}_{\text{RM}}[128, 8, 64]$, que mapea cada byte de entrada (8 bits) en una palabra código de 128 bits pero añadiendo una etapa de replicación paralela que triplica cada bloque para conformar el vector final de $3 \times 128 = 384$ bits por cada byte del código externo.
+
+\paragraph{Reemplazo de lógica de mayoría por la FHT en la decodificación}En el decodificador Reed-Muller clasico, se usa el algoritmo de Reed, el cual estima cada coeficiente mediante votos de pares de bits. Con el ruido real que se inyecta en HQC-128, de aproximadamente 34\,\% de bits erróneos por bloque, esos votos fallan con probabilidad cercana a $0{,}45$. En simulación con ruido real, este método fallo en torno al 43\,\% de los símbolos. El código RS solo corrige $\delta=15$ de 46 símbolos o sea el 32,6\,\%, por lo que la decodificación falla. Por ello se implementa decodificación de \emph{máxima verosimilitud} (ML), que es la que utiliza el algoritmo de referencia explicado en la sección 3.4.3 de la especificación de HQC \cite{HQC}.
+
+Alineándose con el marco teórico para la decodificación que se desarrollo en la Sección~\ref{decoder-RM}, se diseño el módulo \texttt{rm\_decoder} en VHDL.
+
+El módulo es síncrono con el reloj maestro del sistema y puede aceptar hasta un bloque por ciclo como lo presenta la Tabla~\ref{tab:rm-decoder}.
+
+\begin{table}[H]
+\centering
+\footnotesize
+\caption{Etapas del decodificador Reed-Muller.}
+\label{tab:rm-decoder}
+\begin{tabular}{clc}
+\hline
+\textbf{Etapa} & \textbf{Operación} & \textbf{Ciclos} \\
+\hline
+0     & Suma de las 3 copias por posición (combinacional) & 0 \\
+1--7  & FHT; el ancho con signo crece de 4 a 10 bits para evitar desbordamiento & 7 \\
+8     & $F[0]\leftarrow F[0]-192$; cálculo de $|F[j]|$ y del signo & 1 \\
+9--15 & Árbol de argmax (cada nivel agrega un bit al índice) & 7 \\
+16    & Registro de salida $\{a_7,\,j^{*}\}$ (8 bits) & 1 \\
+\hline
+\end{tabular}
+\end{table}
+
+La latencia total es de $2m+2=16$ ciclos. El árbol de argmax compara pares y conserva el mayor, de esta manera, el elemento derecho solo gana si es estrictamente mayor, lo que reproduce el criterio de desempate de la referencia. Con el parámetro \texttt{generator\_matrix\_01 = true}, el bit $a_7$ se corrige con la paridad del índice, sin embargo HQC emplea su instancia declarada en \texttt{false}.
+
+Las siguientes Tablas~\ref{tab:rm-puertos} y \ref{tab:rm-generics} presentan los puertos y parámetros genéricos de la entidad \texttt{rm\_decoder}.
+
+\begin{table}[H]
+\centering
+\footnotesize
+\caption{Parámetros genéricos de \texttt{RMDecoder}.}
+\label{tab:rm-generics}
+\begin{tabular}{l c p{10cm}}
+\hline
+Genérico & Valor & Descripción \\
+\hline
+\texttt{m}   & 7 & Orden del código $\mathrm{RM}(1,m)$. La palabra tiene $2^m=128$ bits, el símbolo tiene $m+1=8$ bits y la latencia es $2m+2=16$ ciclos \\
+\texttt{rep} & 3 & Número de repeticiones de la palabra RM dentro del bloque \\
+\texttt{generator\_matrix\_01} & \texttt{false} & Selecciona la matriz generadora \\
+\hline
+\end{tabular}
+\end{table}
+
+\begin{table}[H]
+\centering
+\footnotesize
+\caption{Puertos del decodificador Reed-Muller \texttt{rm\_decoder}.}
+\label{tab:rm-puertos}
+\begin{tabular}{l l c p{10cm}}
+\hline
+Puerto & Sentido & Bits & Descripción \\
+\hline
+\texttt{clock}     & in  & 1 & Reloj del sistema \\
+\texttt{reset\_n}  & in  & 1 & Reset activo en bajo. Pone a 0 los bits de validez, por lo que no hay salidas válidas tras el reset \\
+\texttt{in\_valid} & in  & 1 & El productor indica que \texttt{data\_in} contiene un bloque válido \\
+\texttt{in\_ready} & out & 1 & El decodificador puede aceptar un bloque. Un bloque se acepta en el flanco en que $\mathtt{in\_valid}=\mathtt{in\_ready}=1$ \\
+\texttt{data\_in}  & in  & $rep\cdot2^m=384$ & Bloque ruidoso con las 3 copias de 128 bits concatenadas: copia 0 [127..0], copia 1 [255..128] y copia 2 [383..256] \\
+\texttt{out\_valid} & out & 1 & \texttt{data\_out} contiene un símbolo decodificado válido. Si $\mathtt{out\_ready}=0$, permanece en 1 junto con \texttt{data\_out} hasta que se tome \\
+\texttt{out\_ready} & in  & 1 & El consumidor puede recibir el símbolo. La transferencia ocurre en el flanco en que $\mathtt{out\_valid}=\mathtt{out\_ready}=1$. Con $\mathtt{out\_ready}=0$ el modulo queda en espera \\
+\texttt{data\_out} & out & $m+1=8$ & Símbolo RS decodificado\\
+\hline
+\end{tabular}
+\end{table}
+
+\subsubsection{Validación}
+El modelo bit a bit del hardware coincide con la función \texttt{rm\_decode} de la referencia Python en todos los casos testeados (KAT 0 al 20). También recupera la palabra de código del KAT0 con y sin errores inyectados, incluidos bloques con 100 a 150 bits erróneos de 384. Los testbenches VHDL tambien comprueban orden y estabilidad de la salida bajo contrapresión ya que la latencia del modulo Reed-Solomon no es determinista.

@@ -1,7 +1,7 @@
 \chapter{MARCO TEÓRICO}
 
 \section{CRIPTOGRAFÍA POSTCUÁNTICA (PQC) y KEM}
-La criptografía postcuántica (PQC, por sus siglas en inglés) comprende el conjunto de primitivas y protocolos criptográficos ejecutables sobre hardware clásico convencional cuya seguridad se fundamenta en problemas matemáticos que resisten ataques tanto de algoritmos clásicos como cuánticos. A partir de 2016, el Instituto Nacional de Estándares y Tecnología de los Estados Unidos (NIST) lideró un proceso internacional de evaluación y estandarización que clasificó las propuestas en distintas familias matemáticas, resumidas en la Tabla \ref{tab:familias_pqc}.
+La criptografía postcuántica (PQC, por sus siglas en inglés) comprende el conjunto de primitivas y protocolos criptográficos ejecutables sobre hardware clásico convencional cuya seguridad se fundamenta en problemas matemáticos que resisten ataques tanto de algoritmos clásicos como cuánticos. A partir de 2016, el Instituto Nacional de Estándares y Tecnología de los Estados Unidos (NIST) lideró un proceso internacional de evaluación y estandarización que clasificó las propuestas en distintas familias matemáticas \cite{alagic2022nistir8413, alagic2025nistir8545}, resumidas en la Tabla \ref{tab:familias_pqc}.
 
 \begin{table}[H]
 \centering
@@ -13,20 +13,20 @@ La criptografía postcuántica (PQC, por sus siglas en inglés) comprende el con
 Familia matemática & Problema subyacente & Esquemas destacados \\
 \midrule
 Basada en retículos & Aprendizaje con errores en módulos (MLWE) y vectores cortos (SVP) & \begin{tabitemize}
-    \item ML-KEM (Kyber) - FIPS 203 \cite{NIST_FIPS203}
-    \item ML-DSA (Dilithium) - FIPS 204 \cite{NIST_FIPS204}
+    \item ML-KEM (Kyber) - FIPS 203
+    \item ML-DSA (Dilithium) - FIPS 204
 \end{tabitemize} \\
 Basada en códigos & Decodificación por síndrome (SDP) en códigos lineales & \begin{tabitemize}
-    \item HQC \cite{HQC} \item Classic McEliece \cite{ClassicMcEliece}
-    \item BIKE \cite{BIKE_Spec}
+    \item HQC \item Classic McEliece
+    \item BIKE 
 \end{tabitemize} \\
 Basada en funciones hash & Resistencia a colisiones y preimagen de funciones resumen & \begin{tabitemize}
-    \item SLH-DSA (SPHINCS+) - FIPS 205 \cite{NIST_FIPS205}
-    \item XMSS - RFC 8391/SP 800-208 \cite{RFC8391_XMSS}
+    \item SLH-DSA (SPHINCS+) - FIPS 205
+    \item XMSS - RFC 8391/SP 800-208
 \end{tabitemize} \\
 Multivariada & Resolución de sistemas de ecuaciones polinómicas multivariadas & \begin{tabitemize}
-    \item UOV \cite{UOV_1999}
-    \item MAYO \cite{MAYO_2022}
+    \item UOV
+    \item MAYO
 \end{tabitemize} \\
 \bottomrule
 \end{tabularx}
@@ -116,9 +116,10 @@ El presente proyecto de grado implementa la instancia \textbf{HQC-128}, diseñad
 
 \begin{table}[H]
 \centering
+\footnotesize
 \caption{Parámetros estructurales y criptográficos de la instancia HQC-128}
 \label{tab:parametros_hqc128}
-\begin{tabularx}{\textwidth}{l c X}
+\begin{tabular}{l c l}
 \toprule
 \textbf{Parámetro} & \textbf{Valor} & \textbf{Descripción} \\
 \midrule
@@ -134,7 +135,7 @@ $\text{DFR}$ & $< 2^{-128}$ & Cota superior de la tasa de fallo de decodificaci�
 Tamaño de $pk$ & $2\,249\text{ bytes}$ & Semilla de $\mathbf{h}$ ($40\text{ B}$) y vector síndrome $\mathbf{s}$ ($2\,209\text{ B}$) \\
 Tamaño de $ct$ & $4\,433\text{ bytes}$ & Vectores $\mathbf{u}$ ($2\,209\text{ B}$), $\mathbf{v}$ ($2\,208\text{ B}$) y sal ($16\text{ B}$) \\
 \bottomrule
-\end{tabularx}
+\end{tabular}
 \vspace{0.3em}
 \begin{flushleft}
 \footnotesize Elaboración propia a partir de la especificación oficial de HQC \cite{HQC}.
@@ -146,7 +147,7 @@ FIPS 202 es el estándar criptográfico del NIST que define la familia SHA-3 sob
 
 \begin{table}[H]
 \centering
-\normalsize
+\footnotesize
 \begin{tabular}{lcccccl}
 \toprule
 Función & $c$ (bits) & $r$ (bits) & $r$ (bytes) & $r/64$ & Sufijo $M\|\cdot$ & Salida \\
@@ -583,7 +584,7 @@ f_u(x_1, \dots, x_7) = a_0 \oplus (a_1 \cdot x_1) \oplus (a_2 \cdot x_2) \oplus 
 
 Al evaluar esta ecuación en las $128$ combinaciones posibles de $(x_1, \dots, x_7)$, obtenemos $128$ bits de salida, uno por cada fila de la tabla de verdad. Esa columna de $128\text{ bits}$ de salida es exactamente la palabra código $v_{\text{RM}}$. Una vez construida la palabra de $n_2' = 128$ bits, HQC especifica repetir la palabra código base $\mu$ veces ($\mu = 3$ en HQC-1; $\mu = 5$ en HQC-3 y HQC-5). Así, el bloque codificado final tiene longitud $n_2 = 3 \times 128 = 384\text{ bits}$:$$y_i = \big(v_{\text{RM}} \parallel v_{\text{RM}} \parallel v_{\text{RM}}\big) \in \mathbb{F}_2^{384}$$Esta repetición eleva la distancia mínima de Hamming del bloque interno de $d_2' = 64$ a $d_2 = 3 \times 64 = 192$.
 
-\paragraph{Decodificación}
+\paragraph{Decodificación}\label{decoder-RM}
 Se utiliza la transformada rápida de Hadamard (FHT, Fast Hadamard Transform), implementada mediante una red mariposa (\textit{butterfly network}) de $\log_2(128) = 7$ etapas de sumas y restas enteras, seguida de un detector de pico máximo absoluto (\textit{peak finder}). El índice del valor extremo entrega los $7\text{ bits}$ $(a_1, \dots, a_7)$ y su signo determina el bit $a_0$.
 
 Al decodificar, el receptor recibe un segmento ruidoso $\tilde{y}_i = (\tilde{y}_{i,0} \parallel \tilde{y}_{i,1} \parallel \tilde{y}_{i,2}) \in \mathbb{F}_2^{384}$. Decodificar cada copia de $128\text{ bits}$ por separado mediante decisión dura (\textit{hard-decision}) desperdiciaría información sobre la confiabilidad de cada bit; por ello, HQC emplea decodificación con entrada blanda (\textit{soft-decision}) en tres etapas:

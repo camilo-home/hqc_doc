@@ -30,9 +30,9 @@
 \usepackage{tabularx}
 \newlist{tabitemize}{itemize}{1}
 \setlist[tabitemize]{
-  label=,
+  label=-,
   leftmargin=*,
-  topsep=10pt,
+  topsep=5pt,
   partopsep=0pt,
   parsep=0pt,
   itemsep=2pt,
@@ -58,8 +58,9 @@
 \usepackage{booktabs}
 \usepackage{multirow}
 \usepackage{makecell}
-\usepackage[table,xcdraw]{xcolor}
+\usepackage[table,xcdraw,svgnames]{xcolor}
 \usepackage{colortbl}
+\definecolor{indigo}{RGB}{75, 0, 130}
 
 % Otros
 \usepackage{ragged2e}
@@ -79,7 +80,9 @@
 \usepackage{algorithm}
 \usepackage{algpseudocode}   % del paquete algorithmicx
 \usepackage{tikz}
-\usetikzlibrary{automata, positioning, arrows.meta}
+\usetikzlibrary{automata, positioning, arrows.meta, calc, backgrounds, fit}
+\usepackage{pdflscape}
+\usepackage{rotating}
 
 % Redefinición para algoritmos en español
 \floatname{algorithm}{Algoritmo}
@@ -208,3 +211,14 @@
 \newcommand{\NREJ}{N_{\mathrm{rej}}}
 \newcommand{\Nbar}{N_{32}}
 \newcommand{\nota}[1]{\par\smallskip\noindent\textbf{Nota.} #1\par\smallskip}
+
+
+% Convención de colores HQC
+\definecolor{hqcsec}{RGB}{210, 0, 0}     % Rojo: Secret data
+\definecolor{hqcpub}{RGB}{40, 114, 20}     % Verde: Public data
+\definecolor{hqcrnd}{RGB}{0, 60, 210}    % Azul: One-time Randomness
+
+\newcommand{\secdata}[1]{\textcolor{hqcsec}{#1}}
+\newcommand{\pubdata}[1]{\textcolor{hqcpub}{#1}}
+\newcommand{\rnddata}[1]{\textcolor{hqcrnd}{#1}}
+
