@@ -3,9 +3,9 @@ En este capítulo se presenta el diseño y desarrollo de la arquitectura en hard
 
 Con el propósito de garantizar la reproducibilidad y trazabilidad del desarrollo en hardware, la totalidad de los archivos fuente en lenguaje VHDL, scripts Python, bancos de pruebas (\textit{testbenches}) y archivos de verificación asociados a la arquitectura HQC-128 se encuentran alojados en el repositorio público disponible en \url{https://github.com/camilo-home/hqc128_hardware.git}. A lo largo del presente capítulo, todas las referencias a descripciones RTL, entidades o bloques funcionales específicos se referirán a los archivos de dicho repositorio. Ademas, la mayoría de los módulos incorporan cláusulas de parametrización (\textit{generics}), esta estrategia permite reconfigurar en tiempo de instanciación (\textit{generic map}) atributos estructurales como el ancho de los buses de datos, la profundidad de direccionamiento de las memorias, la longitud de los vectores ($n$) y los pesos de Hamming ($\omega$, $\omega_r$, $\omega_e$) exigidos por cada etapa del algoritmo, facilitando tanto su integración en el diseño completo como su eventual escalabilidad hacia otros niveles de seguridad sin alterar la descripción interna de cada componente.
 
-%\input{Contenido/Desarrollo/sha3.tex}
-%\input{Contenido/Desarrollo/samplers.tex}
-%\input{Contenido/Desarrollo/memorias.tex}
-%\input{Contenido/Desarrollo/multiplicador.tex}
+\input{Contenido/Desarrollo/sha3.tex}
+\input{Contenido/Desarrollo/samplers.tex}
+\input{Contenido/Desarrollo/memorias.tex}
+\input{Contenido/Desarrollo/multiplicador.tex}
 \input{Contenido/Desarrollo/codecs.tex}
 \input{Contenido/Desarrollo/hqc.tex}

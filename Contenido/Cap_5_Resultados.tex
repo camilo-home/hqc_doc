@@ -1,7 +1,7 @@
 \chapter{RESULTADOS Y VALIDACIÓN}
 
 \section{SÍNTESIS, ÁREA Y TEMPORIZACIÓN}
-Con el fin de evaluar el costo en área y el desempeño temporal de cada módulo antes de su integración en la arquitectura completa de HQC-128, se realizó sistemáticamente la síntesis en Intel Quartus Prime sobre el dispositivo FPGA Cyclone~IV~E (\texttt{EP4CE115F29C7}).
+Con el fin de evaluar el costo en área, recursos lógicos y memoria de cada módulo antes de su integración en la arquitectura completa de HQC-128, se realizó sistemáticamente la síntesis en Intel Quartus Prime sobre el dispositivo FPGA Cyclone~IV~E (\texttt{EP4CE115F29C7}).
 
 \subsection{Entidad \texttt{keccak\_sponge}}
 
@@ -99,11 +99,11 @@ Memoria embebida (bits) & 0 (0\,\%) & 0 (0\,\%) & 0 (0\,\%) & $1\,848$ ($<1$\,\%
 \hspace{1em}Bloques RAM (M9K) & 0 & 0 & 0 & 1 ($<1$\,\%) \\
 Multiplicadores embebidos (9~bits) & 0 (0\,\%) & 0 (0\,\%) & 0 (0\,\%) & 0 (0\,\%) \\
 \midrule
-\textbf{Pines virtuales (síntesis aislada)} & 0 / 392 & 0 / 398 & 27 / 0 & 27 / 0 \\
+\textbf{Pines virtuales (síntesis aislada)} & 392 (74\,\%) & 398 (75\,\%) & 27 (5\,\%) & 27 (5\,\%) \\
 \textbf{Profundidad lógica máx. / prom. (LUT)} & 2,00 / 1,61 & 3,00 / 1,79 & 6,00 / 2,73 & 14,00 / 6,56 \\
 \textbf{Frecuencia máxima ($F_{\max}$)} & N/A\textsuperscript{*} & 231,75~MHz & 244,26~MHz & 82,82~MHz \\
 \bottomrule
-\multicolumn{5}{l}{\scriptsize \textsuperscript{*}Arquitectura puramente combinacional (sin registros internos; sin caminos reloj-a-reloj).}
+\multicolumn{5}{l}{\scriptsize \textsuperscript{*}Arquitectura puramente combinacional, sin registros internos.}
 \end{tabular}
 \end{table}
 
@@ -112,23 +112,258 @@ Multiplicadores embebidos (9~bits) & 0 (0\,\%) & 0 (0\,\%) & 0 (0\,\%) & 0 (0\,\
 \begin{table}[H]
 \centering
 \footnotesize
-\caption{Desglose de recursos de síntesis por primitiva criptográfica dentro de \texttt{hqc\_kem\_pipeline}.}
-\label{tab:sintesis_primitivas_kem}
-\begin{tabular}{lccccc}
+\caption{Recursos lógicos, memoria embebida y temporización inferidos para las etapas principales del esquema HQC-128 en Cyclone~IV~E}
+\label{tab:recursos_etapas_hqc}
+\begin{tabular}{l r r r}
 \toprule
-Operación / Entidad & ALUTs Comb. & Registros & Mem. (Bits) & DSP (9$\times$9) & $F_{\max}$ (MHz) \\
+Métrica / Recurso & \texttt{hqc\_keygen} & \texttt{hqc\_encaps} & \texttt{hqc\_decaps}\textsuperscript{*} \\
 \midrule
-\texttt{hqc\_keygen} (\texttt{u\_keygen}) & 10\,305 (1\,599) & 3\,749 (1\,209) & 74\,693 & 4 & \\
-\texttt{hqc\_encaps} (\texttt{u\_encaps}) & 11\,801 (2\,002) & 4\,666 (1\,520) & 183\,349 & 4 & \\
-\texttt{hqc\_decaps} (\texttt{u\_decaps}) & 35\,370 (2\,782) & 19\,514 (2\,306) & 293\,794 & 8 & \\
-\quad $\hookrightarrow$ \texttt{hqc\_encrypt} (\texttt{u\_encrypt}) & 10\,877 (1\,139) & 4\,001 (855) & 183\,349 & 4 & \\
-Control Top (\texttt{hqc\_kem\_pipeline}) & 819 & 583 & 54\,144 & 0 & \\
+Elementos lógicos totales (LE) & $10\,897$ (10\,\%) & $12\,647$ (11\,\%) & $37\,695$ (33\,\%) \\
+\hspace{1em}Funciones combinacionales (LUT) & $10\,429$ & $11\,876$ & $35\,435$ \\
+\hspace{1em}Registros dedicados & $3\,879$ (3\,\%) & $4\,751$ (4\,\%) & $19\,597$ (17\,\%) \\
+Memoria embebida (bits) & $74\,693$ (2\,\%) & $183\,349$ (5\,\%) & $293\,794$ (7\,\%) \\
+\hspace{1em}Bloques RAM (M9K) & 17 (4\,\%) & 42 (10\,\%) & 68 (16\,\%) \\
+Multiplicadores embebidos (9~bits) & 4 ($<1$\,\%) & 4 ($<1$\,\%) & 8 (2\,\%) \\
 \midrule
-\textbf{Total \texttt{hqc\_kem\_pipeline}} & \textbf{58\,295} & \textbf{28\,512} & \textbf{605\,980} & \textbf{16} & \\
+\textbf{Pines de E/S (síntesis aislada)} & 207 (39\,\%) & 209 (40\,\%) & 274 (52\,\%) \\
+\textbf{Profundidad lógica máx. / prom. (LUT)} & 10,00 / 5,52 & 11,00 / 4,79 & 13,00 / 4,06 \\
+\textbf{Frecuencia máxima ($F_{\max}$)} & \textbf{110,29~MHz} & \textbf{109,12~MHz} & \textbf{86,42~MHz} \\
 \bottomrule
+\multicolumn{4}{l}{\scriptsize \textsuperscript{*}Incluye la instancia interna de re-cifrado \texttt{hqc\_encrypt} ($11\,398$~LE, $10\,890$~LUT, $3\,954$~registros y 42~bloques M9K).}
 \end{tabular}
 \end{table}
 
 \section{DESEMPEÑO TEMPORAL DE LAS PRIMITIVAS DE HQC-128}
+Con el propósito de evaluar la latencia de cada operación criptográfica en escenarios de despliegue desacoplado, es decir, donde las primitivas de generación de claves, encapsulación y desencapsulación pueden operar como dispositivos independientes sin compartir reloj, se instrumentaron contadores de ciclos de reloj de 32~bits dentro del VHDL de cada arquitectura. Estos contadores discriminan entre los ciclos efectivos de procesamiento de cada núcleo (\texttt{cycles\_core}) y los ciclos totales incluyendo lo que tarda la ingesta de información (\texttt{cycles\_total}) ya que las interfaces son buses de 64~bits.
+
+A partir de los registros capturados en tiempo real mediante SignalTap~II para los cinco vectores de prueba evaluados, en las Tablas~\ref{tab:tiempo_keygen}, \ref{tab:tiempo_encaps} y~\ref{tab:tiempo_decaps} se presenta el desglose temporal individual para cada primitiva, expresando su tiempo físico de ejecución tanto a la frecuencia base del oscilador de la tarjeta DE2-115 ($50,00\text{ MHz}$) como a la frecuencia máxima ($F_{\max}$) obtenida en la síntesis aislada de cada entidad.
+
+\subsection{Latencia de generación de claves (\texttt{hqc\_keygen})}
+La etapa \texttt{hqc\_keygen} alcanza una frecuencia máxima de operación de $F_{\max} = 110,29\text{ MHz}$ y presenta una sobrecarga fija de interfaz de apenas $4$~ciclos respecto a su núcleo interno. Como se detalla en la Tabla~\ref{tab:tiempo_keygen}, la latencia varía ligeramente entre vectores debido al muestreo por rechazo (\texttt{samplefxwtrej}) empleado para generar los vectores secretos $y$ y $x$ ya que como se detallo en \ref{marco_rechazo}.
+
+\begin{table}[H]
+\centering
+\footnotesize
+\caption{Desempeño temporal de la etapa \texttt{hqc\_keygen} operando a frecuencia base ($50,00\text{ MHz}$) y a su frecuencia máxima individual ($F_{\max} = 110,29\text{ MHz}$)}
+\label{tab:tiempo_keygen}
+\begin{tabular}{c c c c c c}
+\toprule
+\multirow{2}{*}{KAT} & \multicolumn{2}{c}{Ciclos de reloj} & \multicolumn{2}{c}{Tiempo a $F_{\max} = 110,29\text{ MHz}$} & Tiempo total \\
+\cmidrule(lr){2-3} \cmidrule(lr){4-5}
+ & Núcleo & Total & Núcleo ($\mu\text{s}$) & Total ($\mu\text{s}$) & a $50\text{ MHz}$ ($\mu\text{s}$) \\
+\midrule
+0  & $20\,510$ & $20\,514$ & $185,96$ & $186,00$ & $410,28$ \\
+29 & $20\,510$ & $20\,514$ & $185,96$ & $186,00$ & $410,28$ \\
+49 & $20\,510$ & $20\,514$ & $185,96$ & $186,00$ & $410,28$ \\
+79 & $20\,569$ & $20\,573$ & $186,50$ & $186,54$ & $411,46$ \\
+99 & $20\,577$ & $20\,581$ & $186,57$ & $186,61$ & $411,62$ \\
+\midrule
+Promedio & $20\,535,2$ & $20\,539,2$ & $186,19$ & $186,23$ & $410,78$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Latencia de encapsulación (\texttt{hqc\_encaps})}
+La primitiva \texttt{hqc\_encaps} alcanza una frecuencia máxima de $F_{\max} = 109,12\text{ MHz}$ y exhibe un comportamiento temporal estrictamente determinista (latencia constante en todos los vectores), dado que el muestreo de los vectores dispersos $r_1$, $r_2$ y $e$ se realiza mediante el algoritmo por módulo (\texttt{samplefxwtmod}), cuyo número de iteraciones no depende de los datos de entrada \ref{marco_mod}.
+
+\begin{table}[H]
+\centering
+\footnotesize
+\caption{Desempeño temporal de la etapa \texttt{hqc\_encaps} operando a frecuencia base ($50,00\text{ MHz}$) y a su frecuencia máxima individual ($F_{\max} = 109,12\text{ MHz}$)}
+\label{tab:tiempo_encaps}
+\begin{tabular}{c c c c c c}
+\toprule
+\multirow{2}{*}{KAT} & \multicolumn{2}{c}{Ciclos de reloj} & \multicolumn{2}{c}{Tiempo a $F_{\max} = 109,12\text{ MHz}$} & Tiempo total \\
+\cmidrule(lr){2-3} \cmidrule(lr){4-5}
+ & Núcleo & Total & Núcleo ($\mu\text{s}$) & Total ($\mu\text{s}$) & a $50\text{ MHz}$ ($\mu\text{s}$) \\
+\midrule
+0  & $24\,950$ & $25\,520$ & $228,65$ & $233,87$ & $510,40$ \\
+29 & $24\,950$ & $25\,520$ & $228,65$ & $233,87$ & $510,40$ \\
+49 & $24\,950$ & $25\,520$ & $228,65$ & $233,87$ & $510,40$ \\
+79 & $24\,950$ & $25\,520$ & $228,65$ & $233,87$ & $510,40$ \\
+99 & $24\,950$ & $25\,520$ & $228,65$ & $233,87$ & $510,40$ \\
+\midrule
+Promedio & $24\,950,0$ & $25\,520,0$ & $228,65$ & $233,87$ & $510,40$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Latencia de desencapsulación (\texttt{hqc\_decaps})}
+La etapa \texttt{hqc\_decaps} registra una frecuencia máxima de $F_{\max} = 86,42\text{ MHz}$ acotada por el camino crítico del decodificador Reed-Solomon interno y concentra el mayor costo computacional al ejecutar secuencialmente la decodificación concatenada RM/RS, el re-cifrado completo de verificación de Fujisaki-Okamoto y el cálculo de las claves $K'$ y $K_{\text{rej}}$. La variación de $+59$ y $+67$~ciclos en los vectores KAT~79 y~99 replica exactamente el comportamiento del muestreo por rechazo al reconstruir el vector secreto $y$.
+
+\begin{table}[H]
+\centering
+\footnotesize
+\caption{Desempeño temporal de la etapa \texttt{hqc\_decaps} operando a frecuencia base ($50,00\text{ MHz}$) y a su frecuencia máxima individual ($F_{\max} = 86,42\text{ MHz}$)}
+\label{tab:tiempo_decaps}
+\begin{tabular}{c c c c c c}
+\toprule
+\multirow{2}{*}{KAT} & \multicolumn{2}{c}{Ciclos de reloj} & \multicolumn{2}{c}{Tiempo a $F_{\max} = 86,42\text{ MHz}$} & Tiempo total \\
+\cmidrule(lr){2-3} \cmidrule(lr){4-5}
+ & Núcleo & Total & Núcleo ($\mu\text{s}$) & Total ($\mu\text{s}$) & a $50\text{ MHz}$ ($\mu\text{s}$) \\
+\midrule
+0  & $45\,276$ & $46\,387$ & $523,91$ & $536,76$ & $927,74$ \\
+29 & $45\,276$ & $46\,387$ & $523,91$ & $536,76$ & $927,74$ \\
+49 & $45\,276$ & $46\,387$ & $523,91$ & $536,76$ & $927,74$ \\
+79 & $45\,335$ & $46\,446$ & $524,59$ & $537,45$ & $928,92$ \\
+99 & $45\,343$ & $46\,454$ & $524,68$ & $537,54$ & $929,08$ \\
+\midrule
+Promedio & $45\,301,2$ & $46\,412,2$ & $524,20$ & $537,05$ & $928,24$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+En resumen, operando de manera desacoplada a sus respectivas frecuencias máximas de síntesis, las primitivas de generación de claves y encapsulación completan su ejecución por debajo de los $235\,\mu\text{s}$ ($186,23\,\mu\text{s}$ y $233,87\,\mu\text{s}$ en promedio, respectivamente), mientras que la desencapsulación requiere $537,05\,\mu\text{s}$ ($0,537\text{ ms}$), permitiendo sostener tasas superiores a $1\,860$ operaciones de desencapsulación por segundo en el nodo receptor y más de $4\,275$ encapsulaciones por segundo en el nodo emisor.
 
 \section{VALIDACIÓN FUNCIONAL EN HARDWARE}
+
+Para verificar el correcto funcionamiento de la arquitectura completa de HQC-128 tras su síntesis e implementación física en el dispositivo FPGA Cyclone~IV~E (\texttt{EP4CE115F29C7}), se llevó a cabo una validación experimental en tiempo real mediante el analizador lógico embebido de Quartus, SignalTap~II, a través de la interfaz JTAG. Esta prueba permite inspeccionar directamente los buses internos de datos y las señales de control del sistema operando sobre el silicio, descartando discrepancias entre la simulación comportamental que se hizo en Questa y el comportamiento físico real con el diseño cargado dentro de la FPGA.
+
+La verificación se estructuró tomando como referencia cinco vectores de prueba conocidos KAT (\textit{Known Answer Tests}) correspondientes a los índices 0, 29, 49, 79 y 99 de la especificación oficial de HQC-128 presentada en la Ronda~4 del proceso de estandarización de criptografía postcuántica del NIST~\cite{NISTIR8545_2025} (vigente con la version de la especificación que se tomo de referencia para el proyecto). La implementación oficial de referencia de HQC-128 disponible en el repositorio oficial del proyecto~\cite{repo_pqc_hqc}.
+
+Para cada caso seleccionado, se evaluaron dos escenarios que comprueban tanto la integridad del flujo criptográfico como la seguridad frente a textos cifrados manipulados.
+
+\paragraph{Escenario nominal ($\text{ss} = \text{ss}'$)} Se ejecutó la secuencia completa de generación de claves (\texttt{hqc\_keygen}), encapsulación (\texttt{hqc\_encaps}) y desencapsulación (\texttt{hqc\_decaps}) sin alterar el texto cifrado transmitido, verificando que la clave compartida recuperada en el receptor ($\text{ss}'$) coincida bit a bit con la clave generada en el emisor ($\text{ss}$) y con el valor esperado en el archivo KAT oficial.
+
+\paragraph{Escenario de rechazo implícito ($\text{ss} \neq \text{ss}' \rightarrow K_{\text{rej}}$)} Con el propósito de validar la protección contra ataques de texto cifrado elegido (IND-CCA2) proporcionada por la transformada de Fujisaki-Okamoto, se introdujo intencionalmente una perturbación de un bit en el criptograma recibido ($\text{ct}'[0] = \text{ct}[0] \oplus \texttt{0x01}$). Se comprobó que, al fallar la verificación del re-cifrado interno durante la comparación en \texttt{hqc\_decaps}, el módulo no expone información sobre la falla y entrega de manera determinista la clave pseudoaleatoria de rechazo $K_{\text{rej}} = \text{SHA3-256}(H \parallel \sigma \parallel \text{ct}' \parallel \texttt{0x03})$.
+
+En la Tabla~\ref{tab:kat_oficiales} se consignan las claves de referencia de 256~bits derivadas del modelo oficial para los cinco vectores evaluados.
+
+\begin{table}[H]
+\centering
+\footnotesize
+\caption{Claves de referencia oficiales (KAT) de HQC-128 en escenario nominal y de rechazo implícito}
+\label{tab:kat_oficiales}
+\begin{tabular}{c c c}
+\toprule
+KAT & Clave compartida nominal $K = \text{ss}$, 256~bits & Clave de rechazo \\
+\midrule
+0  & \begin{tabular}{@{}c@{}}\texttt{31D476B2A4D41B493246E055FB9D3088} \\ \texttt{B3D3E4AE8D480477C66A271920C6C849}\end{tabular} & \begin{tabular}{@{}c@{}}\texttt{5C524294571AEFC632D49EA55F9F2475} \\ \texttt{1AA74235D405400268EFB1FD880950FA}\end{tabular} \\
+\midrule
+29 & \begin{tabular}{@{}c@{}}\texttt{C2D1EEFBEAB92F2CAFB257B63028FF69} \\ \texttt{8E4DFCD718D17F1A9048E2A97B6A5F6E}\end{tabular} & \begin{tabular}{@{}c@{}}\texttt{45921630BEE8DB4BC35DEB794A6129E3} \\ \texttt{960A7DF3A8AED17A933552AC559332A2}\end{tabular} \\
+\midrule
+49 & \begin{tabular}{@{}c@{}}\texttt{A854EA70DD8AF5BA517DAB354E866969} \\ \texttt{1EFCCE4BD994F3F52097856EDED3186F}\end{tabular} & \begin{tabular}{@{}c@{}}\texttt{13DF4154E372DF44FCC7659F59EE35F1} \\ \texttt{B7E67CE1EEF365B3D7F7722574027FE7}\end{tabular} \\
+\midrule
+79 & \begin{tabular}{@{}c@{}}\texttt{285700612885A9F15091438154621236} \\ \texttt{04A9763AA2336061381932F12FCA07B7}\end{tabular} & \begin{tabular}{@{}c@{}}\texttt{6AAF03901059B99989C87812B2552FA9} \\ \texttt{7D030ADEC4877C371A5277AC9B84CCDD}\end{tabular} \\
+\midrule
+99 & \begin{tabular}{@{}c@{}}\texttt{A557AD95275FFB93BAE997E48CC7227E} \\ \texttt{FCB9A2AB1174FA38DA69FCDFFE295030}\end{tabular} & \begin{tabular}{@{}c@{}}\texttt{00B98F9EF59AF2E1B18DF352595ECFF1} \\ \texttt{5B3077370E31F672E4F6156D554DFCFB}\end{tabular} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+En la Tabla~\ref{tab:kat_hardware} se presentan los valores capturados en los registros de salida del hardware mediante SignalTap~II. Las capturas completas de las salidas obtenidas mediante el analizador lógico SignalTap~II para cada uno de los cinco vectores evaluados (tanto en el escenario nominal como bajo inyección intencional de falla) se encuentran documentadas en~\ref{anexo:capturas_signaltap}.
+
+\begin{table}[H]
+\centering
+\footnotesize
+\caption{Claves desencapsuladas en hardware mediante SignalTap~II para los vectores KAT evaluados}
+\label{tab:kat_hardware}
+\begin{tabular}{c c c}
+\toprule
+KAT & Clave desencapsulada nominal ($\text{ss}'$, 256~bits) & Clave de rechazo obtenida ($K_{\text{rej}}$, bit~0 alterado)\textsuperscript{*} \\
+\midrule
+0  & \begin{tabular}{@{}c@{}}\textcolor{red}{\texttt{31D476B2A4D41B493246E055FB9D3088}} \\ \textcolor{red}{\texttt{B3D3E4AE8D480477C66A271920C6C849}}\end{tabular} & \begin{tabular}{@{}c@{}}\textcolor{red}{\texttt{5C524294571AEFC632D49EA55F9F2475}} \\ \textcolor{red}{\texttt{1AA74235D405400268EFB1FD880950FA}}\end{tabular} \\
+\midrule
+29 & \begin{tabular}{@{}c@{}}\textcolor{red}{\texttt{C2D1EEFBEAB92F2CAFB257B63028FF69}} \\ \textcolor{red}{\texttt{8E4DFCD718D17F1A9048E2A97B6A5F6E}}\end{tabular} & \begin{tabular}{@{}c@{}}\textcolor{red}{\texttt{45921630BEE8DB4BC35DEB794A6129E3}} \\ \textcolor{red}{\texttt{960A7DF3A8AED17A933552AC559332A2}}\end{tabular} \\
+\midrule
+49 & \begin{tabular}{@{}c@{}}\textcolor{red}{\texttt{A854EA70DD8AF5BA517DAB354E866969}} \\ \textcolor{red}{\texttt{1EFCCE4BD994F3F52097856EDED3186F}}\end{tabular} & \begin{tabular}{@{}c@{}}\textcolor{red}{\texttt{13DF4154E372DF44FCC7659F59EE35F1}} \\ \textcolor{red}{\texttt{B7E67CE1EEF365B3D7F7722574027FE7}}\end{tabular} \\
+\midrule
+79 & \begin{tabular}{@{}c@{}}\textcolor{red}{\texttt{285700612885A9F15091438154621236}} \\ \textcolor{red}{\texttt{04A9763AA2336061381932F12FCA07B7}}\end{tabular} & \begin{tabular}{@{}c@{}}\textcolor{red}{\texttt{6AAF03901059B99989C87812B2552FA9}} \\ \textcolor{red}{\texttt{7D030ADEC4877C371A5277AC9B84CCDD}}\end{tabular} \\
+\midrule
+99 & \begin{tabular}{@{}c@{}}\textcolor{red}{\texttt{A557AD95275FFB93BAE997E48CC7227E}} \\ \textcolor{red}{\texttt{FCB9A2AB1174FA38DA69FCDFFE295030}}\end{tabular} & \begin{tabular}{@{}c@{}}\textcolor{red}{\texttt{00B98F9EF59AF2E1B18DF352595ECFF1}} \\ \textcolor{red}{\texttt{5B3077370E31F672E4F6156D554DFCFB}}\end{tabular} \\
+\bottomrule
+\end{tabular}
+
+\vspace{4pt}
+\scriptsize \textsuperscript{*}Valores capturados en hardware tras inyectar error en el LSB del byte~0 de $\text{ct}$ ($\text{ct}'[0] = \text{ct}[0] \oplus \texttt{0x01}$).
+\end{table}
+
+Para facilitar la lectura de los registros temporales capturados en el analizador lógico SignalTap~II, las señales monitoreadas en la entidad de verificación se organizan de arriba hacia abajo en cuatro grupos funcionales:
+
+\begin{itemize}
+    \item \textbf{Señales de control y sincronización:} \texttt{rst} (reinicio global activo en alto), \texttt{start\_pulse} (pulso de disparo que inicia la ejecución secuencial del flujo KEM), \texttt{pipeline\_ready} (bandera en nivel alto que indica disponibilidad de la arquitectura al finalizar) y \texttt{pipeline\_done} (pulso de finalización empleado como condición de disparo o \textit{trigger} en la muestra~0).
+    \item \textbf{Entradas de prueba y configuración de falla:} Los buses \texttt{seed\_kem[255..0]} (semilla de 256~bits para la generación de claves), \texttt{m[127..0]} (mensaje aleatorio de 128~bits) y \texttt{salt[127..0]} (valor aleatorio de 128~bits), acompañados del selector de vector \texttt{kat\_idx[6..0]} (valores 0, 29, 49, 79 o 99) y la señal \texttt{corrupt\_enable}. Cuando \texttt{corrupt\_enable = 0}, el criptograma viaja intacto; cuando \texttt{corrupt\_enable = 1}, se invierte el bit menos significativo del primer byte de $\text{ct}$ antes de ingresar a la etapa de desencapsulación.
+    \item \textbf{Salidas de clave compartida:} Los buses de 256~bits \texttt{ss\_encaps[255..0]} (clave compartida $K$ producida en origen durante la encapsulación) y \texttt{ss\_prime\_decaps[255..0]} (clave $\text{ss}'$ entregada en recepción tras la desencapsulación). En los casos nominales ambos buses convergen al mismo valor hexadecimal; bajo inyección de falla, \texttt{ss\_prime\_decaps[255..0]} entrega el valor de rechazo implícito $K_{\text{rej}}$.
+    \item \textbf{Contadores de ciclos y estado de la máquina:} Registros de 32~bits que cuantifican la latencia total de cada etapa (\texttt{cycles\_keygen}, \texttt{cycles\_encaps}, \texttt{cycles\_decaps}) y los ciclos efectivos de sus núcleos internos (\texttt{cycles\_core\_keygen}, \texttt{cycles\_core\_encaps}, \texttt{cycles\_core\_decaps}), junto con el bus \texttt{state\_code[7..0]} que refleja la transición de la máquina de estados finitos hasta alcanzar el estado de reposo (\texttt{00h}) tras completar el procesamiento (\texttt{85h}).
+\end{itemize}
+
+\section{COMPARACIÓN CON EL ESTADO DEL ARTE}
+Con el propósito de contextualizar el desempeño, el consumo de recursos lógicos y las decisiones de diseño adoptadas en la arquitectura propuesta (\texttt{hqc\_kem\_pipeline}), en esta sección se contrasta la presente implementación frente a las principales arquitecturas en hardware del algoritmo HQC reportadas en la literatura reciente para el nivel de seguridad NIST 1 (HQC-128). Además, se fundamentan desde una perspectiva arquitectónica las razones que explican las diferencias de latencia, frecuencia de operación y ocupación de área entre los aceleradores de alto rendimiento del estado del arte y el diseño modular enfocado en dispositivos embebidos de gama media.
+
+La Tabla~\ref{tab:sota_hqc128} consolida las métricas de desempeño temporal (frecuencia máxima, ciclos de reloj y latencia en microsegundos para las primitivas \textit{KeyGen}, \textit{Encaps} y \textit{Decaps}) y utilización de recursos físicos reportadas en dichas investigaciones.
+
+\begin{table}[H]
+\centering
+\caption{Comparativa de implementaciones hardware del estado del arte para HQC-128 (FPGA Artix-7 \texttt{xc7a200t-3} frente a Cyclone~IV~E \texttt{EP4CE115F29C7}).}
+\label{tab:sota_hqc128}
+\footnotesize
+\setlength{\tabcolsep}{3.2pt}
+\begin{tabular}{>{\raggedright\arraybackslash}m{4cm} c c c c >{\raggedright\arraybackslash}m{2.9cm}}
+\toprule
+Referencia / Enfoque & $F_{\max}$ & KeyGen & Encaps & Decaps & Recursos \\
+ & (MHz) & ($\mu$s / cc) & ($\mu$s / cc) & ($\mu$s / cc) & (Lógica / Reg / Mem) \\
+\midrule
+Antognazza \textit{et al.} (2024) \newline \textit{Módulos separados} & 179--208 & 30 $\mu$s \newline (6,203) & 79 $\mu$s \newline (13,314) & 119 $\mu$s \newline (19,880) & 12.3k--16.5k LUT \newline 9.9k--13.8k FF \newline 20--22 BRAM \\
+\midrule
+Antognazza \textit{et al.} (2025) \newline \textit{Acelerador unificado} & 143 & 39 $\mu$s \newline ($\approx$5,577) & 82 $\mu$s \newline ($\approx$11,726) & 128 $\mu$s \newline ($\approx$18,304) & 26,561 LUT \newline 13,636 FF \newline 28 BRAM \\
+\midrule
+Li \textit{et al.} (2023) \newline \textit{Arquitectura completa} & 178 & 110 $\mu$s \newline ($\approx$20k) & 220 $\mu$s \newline ($\approx$40k) & 380 $\mu$s \newline ($\approx$70k) & 19,794 LUT \newline 11,079 FF \newline 68 BRAM \\
+\midrule
+Deshpande \textit{et al.} (2023) \newline \textit{Referencia high-speed} & 179--192 & 88 $\mu$s \newline (15,759) & 125 $\mu$s \newline (22,423) & 207 $\mu$s \newline (37,192) & 12.5k--16.5k LUT \newline 8.1k--14.5k FF \newline 13--22 BRAM \\
+\midrule
+Tu \textit{et al.} (2024) \newline \textit{Solo codificador RS-RM} & 228 & --- & \textit{Enc: } \newline 0.27 $\mu$s (62) & --- & 680 LUT \newline 617 FF \newline 2 BRAM \\
+\midrule
+\textbf{Este trabajo (2026)} \newline \textit{Cyclone~IV~E (Módulos RTL)}\textsuperscript{*} & 86.4--110.3 & 186.2 $\mu$s \newline (20,539) & 233.9 $\mu$s \newline (25,520) & 537.1 $\mu$s \newline (46,412) & 10.9k--37.7k LE \newline 3.9k--19.6k Reg \newline 17--68 M9K \\
+\bottomrule
+\end{tabular}
+
+\vspace{4pt}
+\scriptsize \textsuperscript{*}Rangos de recursos por módulo aislado según la Tabla~\ref{tab:recursos_etapas_hqc} (donde \texttt{hqc\_decaps} incluye internamente el re-cifrado \texttt{hqc\_encrypt} y el decodificador concatenado). Tiempos evaluados a la $F_{\max}$ individual de cada etapa ($110.29\text{ MHz}$, $109.12\text{ MHz}$ y $86.42\text{ MHz}$).
+\end{table}
+
+\subsection{Justificación técnica de las diferencias de implementación}
+Como se observa en la Tabla~\ref{tab:sota_hqc128}, las implementaciones de referencia operan a frecuencias comprendidas entre $143\text{ MHz}$ y $228\text{ MHz}$ y completan cada operación criptográfica en el rango de decenas de microsegundos ($30\text{ }\mu\text{s}$ a $380\text{ }\mu\text{s}$). La diferencia temporal respecto a una arquitectura secuencial o iterativa como la desarrollada en esta tesis responde a seis factores de diseño:
+
+\paragraph{1. Paralelismo a Nivel de Bus de Datos ($B = 128\text{ bits}$) y Acceso Multipuerto}
+En las arquitecturas de alto rendimiento, el ancho de palabra interna se fija en $B = 128\text{ bits}$ (e incluso $256\text{ bits}$ para niveles superiores) con acceso simultáneo a múltiples bancos de memoria:
+\begin{itemize}[leftmargin=1.5em]
+    \item \textbf{Multiplicación polinomial multipuerto:} Antognazza \textit{et al.} estructuran los vectores densos en memorias de $128\text{ bits}$ con $l = B/16 = 4$ puertos de lectura simultáneos, permitiendo procesar cuatro coordenadas no nulas del polinomio disperso en paralelo mediante desplazadores de barril (\textit{barrel shifters}) segmentados. Esto reduce la latencia de la multiplicación en $\mathbb{F}_2[x]/(x^p - 1)$ en aproximadamente un factor de $4\times$ ($\approx 3,800$ ciclos en HQC-128).
+    \item \textbf{Bancos acumuladores independientes:} Li \textit{et al.} particionan la memoria acumuladora en cuatro bloques independientes (\texttt{RAM\_A0} a \texttt{RAM\_A3}) de $128\text{ bits}$ para evitar colisiones de lectura/escritura durante el desplazamiento cíclico de palabras.
+    \item \textbf{Contraste con la arquitectura propuesta:} En \texttt{hqc\_kem\_pipeline}, el procesamiento serializado sobre palabras compactas (32/64 bits) y memorias de puerto simple o doble estándar evita el elevado costo de enrutamiento de redes de interconexión tipo \textit{crossbar} de $128\text{ bits}$, incrementando el número de ciclos por multiplicación polinomial a cambio de una drástica reducción en lógica combinacional y puertos de memoria.
+\end{itemize}
+
+\subsubsection{2. Desenrollado Completo (\textit{Unrolling}) del Núcleo Keccak-$f$[1600]}
+En HQC, la función extensible de salida \texttt{SHAKE256} constituye un cuello de botella transversal, pues se invoca intensivamente tanto para la expansión de semillas y el muestreo de vectores dispersos como para el cálculo de los resúmenes criptográficos $G$ y $K$:
+\begin{itemize}[leftmargin=1.5em]
+    \item Los trabajos de Antognazza \textit{et al.} implementan el estado completo de $1,600\text{ bits}$ en registros (\textit{Flip-Flops}) con buses de entrada/salida de $64\text{ bits}$, ejecutando una ronda completa de permutación por ciclo de reloj (\textbf{24 ciclos por bloque Keccak-$f$[1600]}) a más de $200\text{ MHz}$. No obstante, este único módulo demanda $5,520\text{ LUTs}$ de 6 entradas y $2,810\text{ FFs}$.
+    \item Por el contrario, una implementación iterativa o sub-segmentada de Keccak reduce significativamente el área lógica dedicada a las etapas $\theta, \rho, \pi, \chi, \iota$, distribuyendo cada permutación en cientos de ciclos de reloj.
+\end{itemize}
+
+\subsubsection{3. Algorítmica Especializada en Codificación y Decodificación (FHT y ePIBMA)}
+El costo computacional de la decodificación concatenada Reed-Muller (RM) y Reed-Solomon (RS) durante la desencapsulación se mitiga en el estado del arte mediante transformadas rápidas y aritmética sin inversiones:
+\begin{itemize}[leftmargin=1.5em]
+    \item \textbf{Transformada Rápida de Hadamard (FHT):} Para la decodificación de máxima verosimilitud del código RM repetido, tanto Antognazza \textit{et al.} como Li \textit{et al.} emplean un árbol segmentado de suma-resta y comparadores que evalúa 16 candidatos en paralelo. Esto reduce la complejidad de $\mathcal{O}(n_i^2)$ a $\mathcal{O}(n_i \log n_i)$, completando la decodificación RM en apenas $1,244\text{ ciclos}$ ($\approx 5.68\text{ }\mu\text{s}$).
+    \item \textbf{Decodificación RS sin inversión en $\mathbb{F}_{2^8}$:} Se sustituye el algoritmo convencional por el esquema \textit{Enhanced Parallel Inversionless Berlekamp-Massey} (ePIBMA) con $2t + 1$ elementos de procesamiento paralelos y una tabla ROM de $2\text{ KiB}$ para el algoritmo de Forney, resolviendo el bloque RS en $97\text{ ciclos}$ ($\approx 0.36\text{ }\mu\text{s}$).
+    \item \textbf{Multiplicadores de Galois especializados:} Tanto Antognazza \textit{et al.} (mediante multiplicadores Mastrovito) como Tu \textit{et al.} (mediante optimización global de sumas parciales) reemplazan los multiplicadores genéricos en $\mathbb{F}_{2^8}$ por redes puramente combinacionales de compuertas XOR al fijar los coeficientes constantes del polinomio generador $g(x)$.
+\end{itemize}
+
+\subsubsection{4. Reordenamiento Algorítmico y Solapamiento del Muestreo}
+Una contribución determinante de Antognazza \textit{et al.} consiste en alterar el orden de generación de los vectores dispersos en tiempo constante: al muestrear primero el vector $y$ antes que $x$ en \textit{KeyGen}/\textit{Decaps} (y muestrear $r_b, e$ antes que $r_a$ en \textit{Encaps}), el multiplicador polinomial inicia el cálculo de $h \cdot y$ (o $h \cdot r_b$ y $s \cdot r_b$) simultáneamente mientras el generador de peso fijo continúa extrayendo índices desde \texttt{SHAKE256}. Este solapamiento (\textit{pipelining} a nivel de primitiva) reduce la latencia global hasta en un $32\%$ sin incremento de área, mientras que en arquitecturas estrictamente secuenciales por etapas cada bloque espera la finalización completa del anterior para garantizar simplicidad de control y trazabilidad.
+
+\subsubsection{5. Divisor Segmentado en 16 Etapas para Muestreo de Peso Fijo}
+El muestreo uniforme de índices sin sesgo requiere operaciones de reducción modular en tiempo constante. Mientras que los aceleradores de alto rendimiento despliegan un divisor binario (\textit{shift-and-subtract}) completamente segmentado en 16 etapas (capaz de entregar un índice válido por ciclo una vez lleno el cauce), una implementación secuencial reutiliza un único sumador/restador iterativo a lo largo de múltiples ciclos por cada candidato muestreado, ahorrando cientos de registros de segmentación.
+
+\subsubsection{6. Brecha Tecnológica entre Plataformas FPGA (Artix-7 vs. Cyclone IV E)}
+Finalmente, existe una diferencia estructural en la tecnología de silicio utilizada en la evaluación experimental:
+\begin{itemize}[leftmargin=1.5em]
+    \item \textbf{Plataforma de referencia (Xilinx Artix-7 \texttt{xc7a200t-3}):} Todos los trabajos de la Tabla~\ref{tab:sota_hqc128} fueron sintetizados sobre un dispositivo fabricado en nodo tecnológico de \textbf{28\,nm} con grado de velocidad más alto (\texttt{-3}), basado en celdas lógicas con \textbf{LUTs de 6 entradas} y bloques de memoria \textbf{BRAM36K} de doble puerto verdadero (\textit{True Dual-Port}). Esta granularidad permite mapear funciones booleanas complejas en menos niveles lógicos y sostener frecuencias cercanas a $200\text{ MHz}$.
+    \item \textbf{Plataforma de validación (Intel/Altera Cyclone IV E \texttt{EP4CE115F29C7}):} La tarjeta Terasic DE2-115 emplea una FPGA de \textbf{60\,nm} basada en Elementos Lógicos (LE) con \textbf{LUTs de 4 entradas} y bloques de memoria \textbf{M9K} ($9\text{ Kbits}$). Debido a la menor capacidad de entradas por LUT y al mayor retardo de interconexión intrínseco del nodo de $60\text{ nm}$, un diseño que consume $26,561\text{ LUTs}$ de 6 entradas en Artix-7 equivaldría a más de $40,000\text{ LEs}$ en Cyclone IV E, haciendo inviable el despliegue de arquitecturas masivamente desenrolladas sin degradar severamente la frecuencia máxima de reloj ($F_{\max}$).
+\end{itemize}
+
+\subsection{Síntesis del Compromiso Diseño-Área-Desempeño (\textit{Trade-off})}
+
+En conclusión, la diferencia observada entre los tiempos de ejecución del estado del arte y la arquitectura desarrollada en esta tesis no obedece a una ineficiencia funcional, sino a una divergencia deliberada en los objetivos de ingeniería:
+\begin{enumerate}[leftmargin=1.5em]
+    \item \textbf{Aceleradores orientados a infraestructura crítica (Estado del Arte):} Priorizan la mínima latencia absoluta mediante paralelismo masivo a nivel de bit y palabra ($128\text{ bits}$), desenrollado completo de Keccak y memorias multipuerto, asumiendo un elevado consumo de recursos lógicos y de memoria en dispositivos de gama media-alta de $28\text{ nm}$.
+    \item \textbf{Arquitectura modular verificable (Presente Trabajo):} Prioriza la compacidad del camino de datos, el determinismo ciclo a ciclo, la claridad estructural de las máquinas de estados finitos (FSM) y la viabilidad de implementación y depuración física en tiempo real (\textit{SignalTap II}) sobre plataformas embebidas de recursos acotados como la familia Cyclone IV E.
+\end{enumerate}

@@ -301,7 +301,7 @@ Dado que $n$ es primo ($n = 17669$) en HQC-1, nunca es múltiplo de 8, al extrae
 
 Se emplea tanto en la etapa de generación de clave como en la etapa de encapsulación para construir el vector público $h$, ademas, al operar exclusivamente sobre material público y ejecutar un número fijo de lecturas lineales de SHAKE256, no requiere contramedidas para mitigar ataques de temporización o análisis de potencia.
 
-\subsection{Muestreo por rechazo}
+\subsection{Muestreo por rechazo}\label{marco_rechazo}
 Esta vez el objetivo es generar un vector binario disperso $v \in \mathcal{R}_\omega $ descartando repeticiones y con peso de Hamming exactamente igual a $\omega$ asegurando una distribución estrictamente uniforme, es decir, que todas las posiciones de 0 a $n-1$ tengan las mismas probabilidades de aparición.
 
 Toma flujos de 24 bits de longitud provenientes del XOF en modo SHAKE256 y descarta las palabras $W \ge \lfloor 2^{24}/n \rfloor \cdot n$ mediante un umbral precalculado $N_{rej}$ que esta definido como 
