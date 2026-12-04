@@ -1,1 +1,99 @@
 \chapter{METODOLOGÍA}
+Para el desarrollo del acelerador hardware del mecanismo de encapsulamiento de claves poscuántico HQC (\textit{Hamming Quasi-Cyclic}) en su nivel de seguridad 128, se adoptó una metodología de diseño digital de alto a bajo nivel para el desarrollo de su arquitectura y un enfoque modular para la construcción y verificación RTL, estructurada en seis fases ordenadas, tal como se ilustra en la Figura~\ref{fig:metodologia}.
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[
+    node distance=0.35cm,
+    paso/.style={
+        rectangle, draw=black, line width=0.6pt, fill=white,
+        minimum height=0.65cm, text width=7.2cm,
+        align=left, font=\rmfamily\footnotesize, inner sep=5pt
+    },
+    entrega/.style={
+        rectangle, draw=black, line width=0.6pt, fill=black!5,
+        minimum height=0.65cm, text width=3.8cm,
+        align=center, font=\rmfamily\scriptsize, inner sep=4pt
+    },
+    flecha/.style={-{Stealth[length=1.8mm]}, line width=0.65pt, draw=black}
+]
+
+% Filas
+\node[paso] (p1) {\textbf{Fase 1:} Estudio del algoritmo y sus primitivas matemáticas};
+\node[entrega, right=0.3cm of p1] (e1) {Especificación de HQC};
+
+\node[paso, below=of p1] (p2) {\textbf{Fase 2:} Modelado funcional y extracción de vectores intermedios};
+\node[entrega, right=0.3cm of p2] (e2) {Implementación en Python};
+
+\node[paso, below=of p2] (p3) {\textbf{Fase 3:} Diseño de arquitectura RTL y particionamiento de buses};
+\node[entrega, right=0.3cm of p3] (e3) {Diagramas de flujo de datos};
+
+\node[paso, below=of p3] (p4) {\textbf{Fase 4:} Codificación VHDL modular y verificación funcional};
+\node[entrega, right=0.3cm of p4] (e4) {VS Code + Questa FSE};
+
+\node[paso, below=of p4] (p5) {\textbf{Fase 5:} Síntesis lógica, ajuste y programación de la FPGA};
+\node[entrega, right=0.3cm of p5] (e5) {Quartus Prime + DE2-115};
+
+\node[paso, below=of p5] (p6) {\textbf{Fase 6:} Verificación en hardware con KATs y conteo de ciclos};
+\node[entrega, right=0.3cm of p6] (e6) {SignalTap II (JTAG)};
+
+% Flechas verticales
+\draw[flecha] (p1) -- (p2);
+\draw[flecha] (p2) -- (p3);
+\draw[flecha] (p3) -- (p4);
+\draw[flecha] (p4) -- (p5);
+\draw[flecha] (p5) -- (p6);
+
+\end{tikzpicture}
+\caption{Flujo metodológico secuencial y recursos utilizados por cada etapa del proyecto.}
+\label{fig:metodologia}
+\end{figure}
+
+\section{Fase 1: Estudio formal de la especificación y primitivas}
+En la etapa inicial se analizó la documentación oficial de HQC-128 \cite{HQC} y la puesta en contexto con el proceso de estandarización del NIST, a lo largo del estudio del algoritmo se fueron desglosando tanto las primitivas de alto nivel del KEM \texttt{KeyGen}, \texttt{Encaps} y \texttt{Decaps} bajo la transformada de Fujisaki-Okamoto como los fundamentos matemáticos subyacentes. Este estudio abarcó el funcionamiento de la esponja criptográfica basada en el núcleo Keccak, la familia SHA-3/SHAKE256, los esquemas de muestreo uniforme y de peso fijo sin sesgo, la aritmética polinomial sobre el anillo cociente $\mathbb{F}_2[X]/(X^n - 1)$ y los códecs concatenados de corrección de errores Reed-Solomon (RS) y Reed-Muller (RM).
+
+\section{Fase 2: Implementación funcional de referencia en Python}
+Con el propósito de comprender en detalle la transformación bit a bit de los datos y contar con un modelo de referencia verificable, se desarrolló una implementación funcional completa de HQC-128 en Python que se encuentra disponible en el repositorio publico del proyecto\footnote{Enlace al repositorio del proyecto HQC-128 hardware \url{https://github.com/camilo-home/hqc128_hardware.git}}. A diferencia de los paquetes de referencia monolíticos, este modelo se estructuró para exportar estados y vectores intermedios en cada etapa de procesamiento, permitiendo contrastar de manera aislada las salidas de las funciones \textit{hash}, los vectores dispersos muestreados, los productos polinomiales y las palabras código generadas y decodificadas.
+
+\section{Fase 3: Diseño arquitectónico y particionamiento del flujo de datos}
+A partir de la trazabilidad obtenida en el modelo de referencia, se elaboraron los diagramas de flujo de datos y se plantearon opciones de división estructural para el sistema hardware. Después de analizarlo desde varias perspectivas, el enfoque mas adecuado fue el de dividir el sistema en módulos reutilizables, de esta manera se reduce el área inferida en la FPGA a cambio de diseñar protocolos de comunicación entre las interfaces de los módulos.
+
+Para el flujo de datos se implemento un diseño basado en memoria compartida, donde las estructuras de almacenamiento son memoria embebida inferida mediante atributos en VHDL 2008 para definir estructuras de almacenamiento reutilizable como lo son los bancos de vectores, de posiciones y de resultados parciales de operaciones aritméticas.
+
+\section{Fase 4: Implementación en VHDL y verificación funcional modular}
+La traducción al nivel de transferencia de registros (RTL) se realizó en lenguaje VHDL utilizando Visual Studio Code como entorno principal de edición. Siguiendo un enfoque \textit{bottom-up}, cada módulo (\texttt{keccak\_sponge}, \texttt{sample\_vect}, \texttt{samplefxwtmod}, \texttt{poly\_mul2}, \texttt{sparse\_xor}, \texttt{rs\_encoder}, \texttt{rm\_encoder}, \texttt{rm\_decoder} y \texttt{rs\_decoder}) fue codificado y sometido a bancos de pruebas (\textit{testbenches}) individuales en el simulador Questa FSE. Una vez garantizada la exactitud funcional de cada bloque frente a los vectores intermedios del modelo en Python, se procedió a su interconexión jerárquica en las entidades \texttt{hqc\_keygen}, \texttt{hqc\_encaps}, \texttt{hqc\_decaps} y finalmente el sistema integrado para prueba completa \texttt{hqc\_kem}.
+
+\section{Fase 5: Síntesis lógica e implementación física en FPGA}
+El diseño integrado fue compilado y sintetizado mediante Intel Quartus Prime Lite, teniendo como dispositivo objetivo el FPGA Intel/Altera Cyclone IV E (\texttt{EP4CE115F29C7}) alojado en la tarjeta de desarrollo Terasic DE2-115.
+
+\begin{table}[H]
+\centering
+\footnotesize
+\caption{Especificaciones técnicas de la plataforma de desarrollo Terasic DE2-115 utilizada para la implementación hardware.}
+\label{tab:especificaciones_de2_115}
+\begin{tabular}{ll}
+\toprule
+Componente / Característica & Especificación \\
+\midrule
+Tarjeta de desarrollo & Terasic DE2-115 (\textit{Education and Development Board}) \\
+Dispositivo FPGA & Intel/Altera Cyclone IV E (\texttt{EP4CE115F29C7}) \\
+Elementos lógicos (LEs / ALUTs) & 114\,480 \\
+Memoria embebida (RAM) & 3\,888 Kbits (432 bloques M9K de 9 Kbits) \\
+Multiplicadores embebidos & 266 multiplicadores de $18 \times 18$ (532 de $9 \times 9$) \\
+Lazos de enganche de fase (PLLs) & 4 PLLs de propósito general \\
+Fuentes de reloj en placa & 3 osciladores de 50 MHz \\
+Memoria externa en placa & 128 MB SDRAM (2 chips de 64 MB), 2 MB SRAM, 8 MB Flash \\
+Interfaces de programación y depuración & USB-Blaster integrado (JTAG) compatible con SignalTap II \\
+Periféricos de E/S utilizados & Pulsadores (\texttt{KEY[3:0]}), interruptores (\texttt{SW[17:0]}), LEDs de estado \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Durante esta fase se verificó la sintetizabilidad de todas las descripciones VHDL, la inferencia adecuada de bloques de memoria interna (M9K) y multiplicadores embebidos (DSP), así como la asignación de pines físicos y relojes mediante las herramientas \textit{Pin Planner} y \textit{Programmer}.
+
+\section{Fase 6: Evaluación de métricas y validación en hardware con SignalTap II}
+Finalmente, se extrajeron los reportes de síntesis y ajuste (\textit{Fitter}) para cuantificar la ocupación de elementos lógicos (ALUTs), registros dedicados, bits de memoria embebida, elementos DSP y frecuencia máxima de operación ($F_{\max}$). Para la validación funcional directamente sobre el silicio, se instrumentó el diseño mediante el analizador lógico embebido \textit{SignalTap II} a través de la interfaz JTAG, evaluando cinco semillas distintas provenientes de los vectores de prueba oficiales KAT (\textit{Known Answer Tests}) de HQC-128. Las pruebas se ejecutaron en dos niveles:
+\begin{itemize}
+    \item \textbf{Validación modular por primitiva:} Verificación independiente de los valores generados por cada etapa principal, comprobando la coincidencia exacta de los pares de claves pública y privada ($\mathrm{pk}$, $\mathrm{sk}$), el texto cifrado ($\mathrm{ct}$) y las claves compartidas derivadas tanto en escenarios de aceptación ($K$) como de rechazo implícito ($K_{\mathrm{rej}}$).
+    \item \textbf{Validación del flujo completo (\textit{end-to-end}):} Ejecución encadenada de todo el ciclo del KEM, desde la semilla inicial hasta la obtención de la clave compartida final $K$, registrando simultáneamente el conteo exacto de ciclos de reloj consumidos por cada primitiva.
+\end{itemize}

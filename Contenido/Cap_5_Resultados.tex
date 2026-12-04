@@ -4,183 +4,131 @@
 Con el fin de evaluar el costo en área y el desempeño temporal de cada módulo antes de su integración en la arquitectura completa de HQC-128, se realizó sistemáticamente la síntesis en Intel Quartus Prime sobre el dispositivo FPGA Cyclone~IV~E (\texttt{EP4CE115F29C7}).
 
 \subsection{Entidad \texttt{keccak\_sponge}}
-Síntesis e implementación aislada de \texttt{keccak\_sponge}, los resultados globales y su distribución jerárquica se resumen en la Tabla~\ref{tab:recursos_keccak}.
 
 \begin{table}[H]
 \centering
 \footnotesize
-\caption{Recursos lógicos y temporización inferidos para \texttt{keccak\_sponge} en Cyclone~IV~E}
+\caption{Recursos lógicos, memoria embebida y temporización inferidos para \texttt{keccak\_sponge} en Cyclone~IV~E}
 \label{tab:recursos_keccak}
-\begin{tabularx}{\textwidth}{l r r >{\raggedright\arraybackslash}X}
+\begin{tabular}{l r r}
 \toprule
-Métrica / Submódulo & LUTs & Registros & Observación técnica \\
+Métrica / Submódulo & LUTs & Registros \\
 \midrule
-Total \texttt{keccak\_sponge} & $6\,456$ & $1\,693$ & $6\,457$~LE totales ($6\%$ del dispositivo) \\
-\hspace{1em}Lógica propia del envoltorio & 1\,259 & 86 & Decodificación de comando, enmascaramiento y \textit{padding} \\
-\hspace{1em}Núcleo \texttt{keccak\_c} & 2\,279 & 1\,607 & Estado de 1\,600~bits, control de rondas y multiplexación \\
-\hspace{1em}Permutación \texttt{keccak\_p} & 2\,918 & 0 & Ejecución combinacional de una ronda por ciclo \\
-\hspace{2em}Función $\theta$ (\texttt{theta}) & 1\,905 & 0 & Difusión de paridad por columnas (65,3\,\% de la ronda) \\
-\hspace{2em}Función $\chi$ (\texttt{chi}) & 992 & 0 & Capa no lineal por filas (34,0\,\% de la ronda) \\
-\hspace{2em}Función $\iota$ (\texttt{iota}) & 21 & 0 & Inyección de constante de ronda (0,7\,\% de la ronda) \\
+Total \texttt{keccak\_sponge} & $6\,456$ (6\,\%) & $1\,693$ (1,5\,\%) \\
+\hspace{1em}Lógica propia del envoltorio & $1\,259$ & 86 \\
+\hspace{1em}Núcleo \texttt{keccak\_c} & $2\,279$ & $1\,607$ \\
+\hspace{1em}Permutación \texttt{keccak\_p} & $2\,918$ & 0 \\
+\hspace{2em}Función $\theta$ (\texttt{theta}) & $1\,905$ (65,3\,\%) & 0 \\
+\hspace{2em}Función $\rho$ (\texttt{rho}) & 0 & 0 \\
+\hspace{2em}Función $\pi$ (\texttt{pi}) & 0 & 0 \\
+\hspace{2em}Función $\chi$ (\texttt{chi}) & 992 (34,0\,\%) & 0 \\
+\hspace{2em}Función $\iota$ (\texttt{iota}) & 21 (0,7\,\%) & 0 \\
 \midrule
-\textbf{Memoria embebida (M9K)} & \multicolumn{2}{r}{0~bits (0\,\%)} & El estado interno se mapea íntegramente en registros \\
-\textbf{Multiplicadores embebidos} & \multicolumn{2}{r}{0 (0\,\%)} & Arquitectura basada exclusivamente en lógica booleana \\
-\textbf{Pines de E/S (síntesis aislada)} & \multicolumn{2}{r}{136 / 529 (26\,\%)} & Se absorben como interconexión interna en el diseño global \\
-\textbf{Frecuencia máxima ($F_{\max}$)} & \multicolumn{2}{r}{127,81~MHz} & Profundidad lógica máxima de 8~LUT (promedio: 4,99) \\
+\textbf{Pines de E/S (síntesis aislada)} & \multicolumn{2}{r}{136 / 529 (26\,\%)} \\
+\textbf{Profundidad lógica máx. / prom. (LUT)} & \multicolumn{2}{r}{8,00 / 4,99} \\
+\textbf{Frecuencia máxima ($F_{\max}$)} & \multicolumn{2}{r}{127,81~MHz} \\
 \bottomrule
-\end{tabularx}
+\end{tabular}
 \end{table}
 
-\subsection{Entidades de muestreo}
+\subsection{Entidades de muestreo \texttt{sample\_vect}, \texttt{samplefxwtrej} y \texttt{samplefxwtmod}}
 
-\subsection{Entidad \texttt{poly\_mul2}}
+\begin{table}[H]
+\centering
+\footnotesize
+\caption{Recursos lógicos, memoria embebida y temporización inferidos para los módulos de muestreo en Cyclone~IV~E}
+\label{tab:recursos_muestreadores}
+\begin{tabular}{l r r r}
+\toprule
+Métrica / Recurso & \texttt{sample\_vect} & \texttt{samplefxwtrej} & \texttt{samplefxwtmod} \\
+\midrule
+Elementos lógicos totales (LE) & 96 ($<1$\,\%) & 534 ($<1$\,\%) & 277 ($<1$\,\%) \\
+\hspace{1em}Funciones combinacionales (LUT) & 92 & 499 & 222 \\
+\hspace{1em}Registros dedicados & 87 & 208 & 189 \\
+Memoria embebida (bits) & 0 (0\,\%) & $17\,669$ ($<1$\,\%) & $17\,669$ ($<1$\,\%) \\
+\hspace{1em}Bloques RAM (M9K) & 0 & 3 & 3 \\
+Multiplicadores embebidos (9~bits) & 0 (0\,\%) & 4 ($<1$\,\%) & 4 ($<1$\,\%) \\
+\midrule
+\textbf{Pines de E/S (síntesis aislada)} & 144 (27\,\%) & 115 (22\,\%) & 115 (22\,\%) \\
+\textbf{Profundidad lógica máx. / prom. (LUT)} & 4,00 / 1,51 & 6,40 / 3,30 & 6,00 / 1,68 \\
+\textbf{Frecuencia máxima ($F_{\max}$)} & 339,56~MHz & 143,58~MHz & 132,00~MHz \\
+\bottomrule
+\end{tabular}
+\end{table}
 
-\subsection{Entidades de los códecs}
+\subsection{Entidades aritméticas \texttt{poly\_mul2} y \texttt{sparse\_xor}}
+
+\begin{table}[H]
+\centering
+\footnotesize
+\caption{Recursos lógicos, memoria embebida y temporización inferidos para los módulos aritméticos \texttt{poly\_mul2} y \texttt{sparse\_xor} en Cyclone~IV~E}
+\label{tab:recursos_aritmeticos}
+\begin{tabular}{l r r}
+\toprule
+Métrica / Recurso & \texttt{poly\_mul2} & \texttt{sparse\_xor} \\
+\midrule
+Elementos lógicos totales (LE) & $2\,666$ (2\,\%) & 133 ($<1$\,\%) \\
+\hspace{1em}Funciones combinacionales (LUT) & $2\,530$ & 126 \\
+\hspace{1em}Registros dedicados & 772 ($<1$\,\%) & 107 ($<1$\,\%) \\
+Memoria embebida (bits) & 0 (0\,\%) & 0 (0\,\%) \\
+\hspace{1em}Bloques RAM (M9K) & 0 & 0 \\
+Multiplicadores embebidos (9~bits) & 0 (0\,\%) & 0 (0\,\%) \\
+\midrule
+\textbf{Pines virtuales (síntesis aislada)} & 779 & 172 \\
+\textbf{Profundidad lógica máx. / prom. (LUT)} & 7,00 / 4,09 & 5,50 / 1,53 \\
+\textbf{Frecuencia máxima ($F_{\max}$)} & 156,37~MHz & 220,56~MHz \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Entidades de los códecs Reed-Muller y Reed-Solomon \texttt{rm\_encoder}, \texttt{rm\_decoder}, \texttt{rs\_encoder} y \texttt{rs\_decoder}}
+
+\begin{table}[H]
+\centering
+\footnotesize
+\caption{Recursos lógicos, memoria embebida y temporización inferidos para los códecs Reed-Muller y Reed-Solomon en Cyclone~IV~E}
+\label{tab:recursos_codecs}
+\begin{tabular}{l r r r r}
+\toprule
+Métrica / Recurso & \texttt{rm\_encoder} & \texttt{rm\_decoder} & \texttt{rs\_encoder} & \texttt{rs\_decoder} \\
+\midrule
+Elementos lógicos totales (LE) & 128 ($<1$\,\%) & $9\,632$ (8\,\%) & 378 ($<1$\,\%) & $4\,602$ (4\,\%) \\
+\hspace{1em}Funciones combinacionales (LUT) & 128 & $9\,457$ & 378 & $4\,025$ \\
+\hspace{1em}Registros dedicados & 0 (0\,\%) & $8\,957$ (8\,\%) & 263 ($<1$\,\%) & $2\,347$ (2\,\%) \\
+Memoria embebida (bits) & 0 (0\,\%) & 0 (0\,\%) & 0 (0\,\%) & $1\,848$ ($<1$\,\%) \\
+\hspace{1em}Bloques RAM (M9K) & 0 & 0 & 0 & 1 ($<1$\,\%) \\
+Multiplicadores embebidos (9~bits) & 0 (0\,\%) & 0 (0\,\%) & 0 (0\,\%) & 0 (0\,\%) \\
+\midrule
+\textbf{Pines virtuales (síntesis aislada)} & 0 / 392 & 0 / 398 & 27 / 0 & 27 / 0 \\
+\textbf{Profundidad lógica máx. / prom. (LUT)} & 2,00 / 1,61 & 3,00 / 1,79 & 6,00 / 2,73 & 14,00 / 6,56 \\
+\textbf{Frecuencia máxima ($F_{\max}$)} & N/A\textsuperscript{*} & 231,75~MHz & 244,26~MHz & 82,82~MHz \\
+\bottomrule
+\multicolumn{5}{l}{\scriptsize \textsuperscript{*}Arquitectura puramente combinacional (sin registros internos; sin caminos reloj-a-reloj).}
+\end{tabular}
+\end{table}
+
+\subsection{Entidades de las primitivas de HQC-128 \texttt{hqc\_keygen}, \texttt{hqc\_encrypt} y \texttt{hqc\_decaps}}
+
+\begin{table}[H]
+\centering
+\footnotesize
+\caption{Desglose de recursos de síntesis por primitiva criptográfica dentro de \texttt{hqc\_kem\_pipeline}.}
+\label{tab:sintesis_primitivas_kem}
+\begin{tabular}{lccccc}
+\toprule
+Operación / Entidad & ALUTs Comb. & Registros & Mem. (Bits) & DSP (9$\times$9) & $F_{\max}$ (MHz) \\
+\midrule
+\texttt{hqc\_keygen} (\texttt{u\_keygen}) & 10\,305 (1\,599) & 3\,749 (1\,209) & 74\,693 & 4 & \\
+\texttt{hqc\_encaps} (\texttt{u\_encaps}) & 11\,801 (2\,002) & 4\,666 (1\,520) & 183\,349 & 4 & \\
+\texttt{hqc\_decaps} (\texttt{u\_decaps}) & 35\,370 (2\,782) & 19\,514 (2\,306) & 293\,794 & 8 & \\
+\quad $\hookrightarrow$ \texttt{hqc\_encrypt} (\texttt{u\_encrypt}) & 10\,877 (1\,139) & 4\,001 (855) & 183\,349 & 4 & \\
+Control Top (\texttt{hqc\_kem\_pipeline}) & 819 & 583 & 54\,144 & 0 & \\
+\midrule
+\textbf{Total \texttt{hqc\_kem\_pipeline}} & \textbf{58\,295} & \textbf{28\,512} & \textbf{605\,980} & \textbf{16} & \\
+\bottomrule
+\end{tabular}
+\end{table}
 
 \section{DESEMPEÑO TEMPORAL DE LAS PRIMITIVAS DE HQC-128}
-\begin{landscape}
-\begin{figure}[H]
-\centering
-\begin{tikzpicture}[
-    >=Latex,
-    font=\small,
-    opbox/.style={
-        draw=black,
-        thick,
-        fill=white,
-        minimum height=0.85cm,
-        align=center,
-        inner xsep=4pt,
-        inner ysep=3pt,
-        font=\sffamily\tiny
-    },
-    stepline/.style={
-        dashed,
-        gray!70,
-        line width=0.6pt
-    },
-    outbox/.style={
-        draw=black,
-        fill=white,
-        minimum size=4.5pt,
-        inner sep=0pt
-    },
-    dot/.style={
-        fill=black,
-        circle,
-        minimum size=3pt,
-        inner sep=0pt
-    },
-    wire/.style={
-        ->,
-        thick,
-        draw=black
-    }
-]
-
-\def\stepw{2.8}
-\def\ymax{4.3}
-\def\ymin{0.0}
-
-% --- EJE DE TIEMPO ---
-\draw[->, thick] (0, \ymin) -- (7*\stepw + 0.5, \ymin);
-\node[anchor=east, font=\footnotesize] at (-0.15, -0.28) {step:};
-
-\foreach \i in {0,...,6} {
-    \draw[stepline] (\i*\stepw, \ymin) -- (\i*\stepw, \ymax);
-    \draw[thick] (\i*\stepw, \ymin) -- (\i*\stepw, \ymin-0.08);
-    \node[font=\footnotesize] at (\i*\stepw + 0.5*\stepw, -0.28) {$K_{\i}$};
-}
-\draw[stepline] (7*\stepw, \ymin) -- (7*\stepw, \ymax);
-
-% --- BLOQUES FUNCIONALES (NOMBRES EN \tiny) ---
-\node[opbox] (sp1) at (0.5*\stepw, 2.05) {
-    {\tiny\texttt{keccak\_sponge}}\\[1pt]
-    \scriptsize SHAKE256
-};
-
-\node[opbox] (sp2) at (1.5*\stepw, 2.05) {
-    {\tiny\texttt{keccak\_sponge}}\\[1pt]
-    \scriptsize SHA3-512
-};
-
-\node[opbox] (sp3) at (2.5*\stepw, 0.9) {
-    {\tiny\texttt{keccak\_sponge}}\\[1pt]
-    \scriptsize SHAKE256
-};
-
-\node[opbox] (sv_h) at (3.5*\stepw, 0.9) {
-    {\tiny\texttt{sample\_vect}}\\[1pt]
-    \footnotesize$h$
-};
-
-\node[opbox] (sp4) at (3.5*\stepw, 3.25) {
-    {\tiny\texttt{keccak\_sponge}}\\[1pt]
-    \scriptsize SHAKE256
-};
-
-\node[opbox] (smp_y) at (4.5*\stepw, 2.2) {
-    {\tiny\texttt{samplefxwtrej}}\\[1pt]
-    \footnotesize$y$
-};
-
-\node[opbox] (smp_x) at (5.5*\stepw, 3.25) {
-    {\tiny\texttt{samplefxwtrej}}\\[1pt]
-    \footnotesize$x$
-};
-
-\node[opbox] (mul_yh) at (5.5*\stepw, 0.9) {
-    {\tiny\texttt{poly\_mul2}}\\[1pt]
-    \footnotesize$y \cdot h$
-};
-
-\node[opbox] (xor_s) at (6.5*\stepw, 0.9) {
-    {\tiny\texttt{sparse\_xor}}\\[1pt]
-    \footnotesize$s = y \cdot h \oplus x$
-};
-
-% --- RUTEO DE SEÑALES ---
-\draw[wire] (-0.65, 2.05) node[left] {\tiny\texttt{seed\_KEM}} -- (sp1.west);
-
-\draw[wire] (sp1.east) -- node[above, font=\tiny] {\texttt{seed\_pke}} (sp2.west);
-\coordinate (b_k0) at ($(sp1.east) + (0.18, 0)$);
-\node[dot] at (b_k0) {};
-\draw[wire] (b_k0) |- ++(0.22, -0.8) node[outbox, label=right:\scriptsize$\sigma$] {};
-
-\coordinate (b_k1) at ($(sp2.east) + (0.22, 0)$);
-\draw[thick] (sp2.east) -- (b_k1);
-\node[dot] at (b_k1) {};
-
-\draw[wire] (b_k1) |- node[pos=0.72, above, font=\tiny] {\texttt{seed\_ek}} (sp3.west);
-\draw[wire] (b_k1) |- node[pos=0.75, above, font=\tiny] {\texttt{seed\_dk}} (sp4.west);
-
-\draw[wire] (sp3.east) -- (sv_h.west);
-
-\coordinate (b_sp4) at ($(sp4.east) + (0.22, 0)$);
-\draw[thick] (sp4.east) -- (b_sp4);
-\node[dot] at (b_sp4) {};
-\draw[wire] (b_sp4) |- (smp_y.west);
-\draw[wire] (b_sp4) -- (smp_x.west);
-
-\draw[wire] (sv_h.east) -- (mul_yh.west);
-\draw[wire] (smp_y.east) -| ($(mul_yh.west) - (0.28, 0)$) -- (mul_yh.west);
-
-\draw[wire] (mul_yh.east) -- (xor_s.west);
-\draw[wire] (smp_x.east) -| ($(xor_s.west) - (0.28, -0.2)$) -- ($(xor_s.west) - (0, -0.2)$);
-
-\draw[wire] (xor_s.east) -- ++(0.45, 0) node[outbox, label=above:\footnotesize$s$] {};
-
-\end{tikzpicture}
-\caption{Diagrama de planificación (\textit{scheduling}) para \textsc{HQC-128 KeyGen} (\texttt{OVERLAP = true}).}
-\label{fig:keygen_schedule}
-\end{figure}
-\end{landscape}
-
-\footnotesize{
-\begin{align*}
-\pubdata{\mathrm{pk}} = \pubdata{\mathrm{ek}_{\mathrm{KEM}}} &= \underbrace{\mathrm{seed}_{\mathrm{PKE.ek}}}_{[0:32]\;\text{(32 B)}} \;\parallel\; \underbrace{\pubdata{\mathbf{s}}}_{[32:2241]\;\text{(2209 B)}} \quad \text{(Total: 2241 bytes)} \\[10pt]
-\secdata{\mathrm{sk}} = \secdata{\mathrm{dk}_{\mathrm{KEM}}} &= \underbrace{\pubdata{\mathrm{ek}_{\mathrm{KEM}}}}_{[0:2241]\;\text{(2241 B)}} \;\parallel\; \underbrace{\mathrm{dk}_{\mathrm{PKE}}}_{[2241:2273]\;\text{(32 B)}} \;\parallel\; \underbrace{\sigma}_{[2273:2289]\;\text{(16 B)}} \;\parallel\; \underbrace{\mathrm{seed}_{\mathrm{KEM}}}_{[2289:2321]\;\text{(32 B)}} \quad \text{(Total: 2321 bytes)}
-\end{align*}
-}
 
 \section{VALIDACIÓN FUNCIONAL EN HARDWARE}

@@ -36,7 +36,7 @@ Desde su interfaz externa (Tabla~\ref{tab:ports-keygen}), el bloque recibe una s
 
 \paragraph{Paralelización de muestreo y multiplicación (\texttt{OVERLAP = true})}El modulo implementa dos operaciones en paralelo, luego de derivar el vector disperso $y$, la extracción de $x$ desde el flujo continuo del XOF se ejecuta al mismo tiempo que se calcula el producto polinomial $y \cdot h$, eliminando la latencia adicional del segundo muestreo.
 
-\paragraph{Registros para valores intermedios}
+\paragraph{Registros para resultados intermedios}
 Dado que la Cyclone~IV~E en la tarjeta DE2-115 carece de bloques de memoria distribuida tipo MLAB, las semillas y claves derivadas durante la expansión se almacenan en bancos de registros dedicados de 64~bits con lectura combinacional:
 \begin{itemize}
     \item \texttt{seed\_kem\_r} (4 palabras, 32~B): retiene la semilla maestra recibida por la interfaz de entrada para reinyectarla al alimentador de \texttt{keccak\_sponge} en el paso~1 y concatenarla luego de la clave privada ($\mathit{part}=1$).
@@ -186,7 +186,7 @@ Estado & Acción en el estado & Próximo estado \\
 \begin{table}[H]
 \centering
 \footnotesize
-\caption{Estados del registro de ruteo \texttt{phase} en \texttt{hqc\_keygen}.}\label{tab:fsm-phase}
+\caption{Estados del registro de ruteo \texttt{phase} en \texttt{hqc\_keygen}.}\label{tab:phase-keygen}
 \begin{tabular}{l >{\raggedright\arraybackslash}p{22em} >{\raggedright\arraybackslash}p{20em}}
 \toprule
 Estado & Enrutamiento & Asignación por \texttt{state} \\
@@ -302,7 +302,7 @@ Puerto & Sentido & Bits & Descripción \\
 \subsubsection{Datapath}
 Desde su interfaz externa (Tabla~\ref{tab:ports-encaps}), el módulo recibe secuencialmente 285 palabras de 64~bits que contienen la clave de encapsulación ($\texttt{ek} = \texttt{seed\_ek} \parallel s$), el mensaje aleatorio $m$ y la sal pública $\texttt{salt}$. Tras completar los cálculos criptográficos, entrega en cuatro segmentos alineados a palabra el secreto compartido \texttt{ss} (4 palabras) y el texto cifrado $\texttt{ct} = (u, v, \texttt{salt})$ (277, 276 y 2 palabras, respectivamente), aplicando la suma $v = (r_2 \cdot s \oplus e) \oplus c_m$ al vuelo durante la lectura de salida.
 
-\paragraph{Registros para valores intermedios}De manera análoga a \texttt{hqc\_keygen} los vectores cortos y semillas de tamaño reducido se mantienen en bancos de registros de acceso inmediato para evitar latencias de memoria.
+\paragraph{Registros para resultados intermedios}De manera análoga a \texttt{hqc\_keygen} los vectores cortos y semillas de tamaño reducido se mantienen en bancos de registros de acceso inmediato para evitar latencias de memoria.
 \begin{itemize}
     \item \texttt{ek\_seed\_r} (4 palabras, 32~B), \texttt{m\_r} (2 palabras, 16~B) y \texttt{salt\_r} (2 palabras, 16~B): capturan las palabras de la entrada durante el estado \texttt{S\_KEY}.
     \item \texttt{tmp\_h\_r} (4 palabras, 32~B): almacena el hash $\text{SHA3-256}(\texttt{ek}\,\|\,\texttt{0x01})$ requerido para la derivación del secreto y la semilla de aleatoriedad.
@@ -477,3 +477,356 @@ Estado  & Enrutamiento & Asignación por \texttt{state} \\
 \bottomrule
 \end{tabular}
 \end{table}
+
+La Figura~\ref{fig:fsm_hqc_encaps} muestra el diagrama de estados de la máquina estados maestra (\texttt{state}) de \texttt{hqc\_encaps}.
+
+\begin{figure}[H]
+\centering
+\resizebox{\textwidth}{!}{%
+\begin{tikzpicture}[
+    ->,
+    >=Stealth,
+    every state/.style={thick, fill=gray!8, minimum size=1.60cm, inner sep=2pt, font=\ttfamily\footnotesize},
+    every edge/.style={draw, thick},
+    lbl/.style={font=\footnotesize, align=center, fill=white, inner sep=1.5pt, rounded corners=1pt}
+]
+    % --- Fila 1: ingesta y despacho de comandos Keccak (izquierda a derecha) ---
+    \node[state, initial above, initial text={rst}] (idle)   at (0, 0)    {S\_IDLE};
+    \node[state]                                     (key)    at (4.8, 0)  {S\_KEY};
+    \node[state]                                     (launch) at (10.0, 0) {S\_LAUNCH};
+    \node[state]                                     (store)  at (15.2, 0) {S\_STORE};
+
+    % --- Fila 2: expansión de h, muestreo r2/e/r1 y sincronización RS-RM (derecha a izquierda) ---
+    \node[state] (sh)    at (15.2, -4.4) {S\_H};
+    \node[state] (ssamp) at (10.0, -4.4) {S\_SAMP};
+    \node[state] (sjoin) at (4.8, -4.4)  {S\_JOIN};
+    \node[state] (smul)  at (0, -4.4)    {S\_MUL};
+
+    % --- Fila 3: suma dispersa XOR (izquierda a derecha) ---
+    \node[state] (xstart) at (0, -8.4)   {S\_XSTART};
+    \node[state] (sxor)   at (5.2, -8.4) {S\_XOR};
+
+    % --- Fila 4: serialización de salida y cierre (izquierda a derecha) ---
+    \node[state] (oaddr) at (5.2, -12.0) {S\_O\_ADDR};
+    \node[state] (osend) at (10.4, -12.0){S\_O\_SEND};
+    \node[state] (done)  at (15.2, -12.0){S\_DONE};
+
+    % --- Transiciones Fila 1 ---
+    \path (idle)   edge node[above=3pt, lbl] {\texttt{start}=1} (key)
+          (key)    edge[loop above] node[above=2pt, lbl] {$\mathit{key\_idx}<284$} (key)
+          (key)    edge node[above=3pt, lbl] {$\mathit{key\_idx}=284$\\(\texttt{rs\_go}$\gets 1$)} (launch)
+          (launch) edge[bend left=14] node[above=3pt, lbl] {$\mathit{step}\in\{1,2\}$} (store)
+          (store)  edge[loop above] node[above=2pt, lbl] {$\mathit{cap\_cnt}<\mathit{cap\_total}$} (store)
+          (store)  edge[bend left=14] node[below=3pt, lbl] {$\mathit{cap\_cnt}=\mathit{cap\_total}$\\($\mathit{step}+1$)} (launch);
+
+    % --- Transiciones Fila 2 ---
+    \path (launch) edge[bend left=12] node[right=3pt, lbl] {$\mathit{step}=3$} (sh)
+          (sh)     edge[loop right] node[right=2pt, lbl] {\texttt{sv\_done}=0} (sh)
+          (sh)     edge[bend left=12] node[left=3pt, lbl] {\texttt{sv\_done}=1\\($\mathit{step}\gets 4$)} (launch)
+          (launch) edge node[left=3pt, lbl] {$\mathit{step}=4$} (ssamp)
+          (ssamp)  edge[loop below] node[below=2pt, lbl] {\texttt{smp\_done}=0 $\lor$ $\mathit{samp\_n}<2$} (ssamp)
+          (ssamp)  edge node[above=3pt, lbl] {\texttt{smp\_done}=1\\$\land\; \mathit{samp\_n}=2$} (sjoin)
+          (sjoin)  edge[loop below] node[below=2pt, lbl] {$\neg(\texttt{rs\_fin}\land\texttt{mul\_ready})$} (sjoin)
+          (sjoin)  edge node[above=3pt, lbl] {\texttt{rs\_fin}=1\\$\land\; \texttt{mul\_ready}=1$} (smul)
+          (smul)   edge[loop left] node[left=2pt, lbl] {\texttt{mul\_done}=0} (smul);
+
+    % --- Transiciones Fila 3 (XOR en dos pasadas) ---
+    \path (smul)   edge node[left=3pt, lbl] {\texttt{mul\_done}=1\\($\mathit{xor\_sel}\gets\texttt{'0'}$)} (xstart)
+          (xstart) edge[loop left] node[left=2pt, lbl] {\texttt{xor\_ready}=0} (xstart)
+          (xstart) edge[bend left=14] node[above=3pt, lbl] {\texttt{xor\_ready}=1} (sxor)
+          (sxor)   edge[loop above] node[above=2pt, lbl] {\texttt{xor\_done}=0} (sxor)
+          (sxor)   edge[bend left=14] node[below=3pt, lbl] {\texttt{xor\_done}=1 $\land \mathit{xor\_sel}=\texttt{'0'}$\\($\mathit{xor\_sel}\gets\texttt{'1'}$)} (xstart);
+
+    % --- Transiciones Fila 4 (Salida y cierre) ---
+    \path (sxor)  edge node[left=3pt, lbl] {\texttt{xor\_done}=1\\$\land\; \mathit{xor\_sel}=\texttt{'1'}$} (oaddr)
+          (oaddr) edge[bend left=14] node[above=3pt, lbl] {1 ciclo} (osend)
+          (osend) edge[loop below] node[below=2pt, lbl] {\texttt{out\_ready}=0} (osend)
+          (osend) edge[bend left=14] node[below=3pt, lbl] {\texttt{out\_ready}=1 $\land \neg\text{último}$} (oaddr)
+          (osend) edge node[above=3pt, lbl] {\texttt{out\_ready}=1\\$\land\; \mathit{part\_i}=3 \land \text{último}$} (done);
+
+    % --- Retorno perimetral limpio S_DONE -> S_IDLE ---
+    \draw[->, thick, rounded corners=8pt]
+        (done.south) -- (15.2, -14.2) -- (-1.8, -14.2) -- (-1.8, 0) -- (idle.west);
+    \node[lbl] at (7.0, -14.2) {1 ciclo (\texttt{done}=1)};
+\end{tikzpicture}%
+}
+\caption{Diagrama de estados de la unidad de control de \texttt{hqc\_encaps}.}
+\label{fig:fsm_hqc_encaps}
+
+\end{figure}
+
+\section{DESENCAPSULACIÓN (\texttt{hqc\_decaps})}
+Finalmente, el módulo \texttt{hqc\_decaps} ejecuta el algoritmo de desencapsulación implícita \textsc{HQC.KEM-Decaps} para HQC-128. La el diseño se basa en la separación de responsabilidades que propone la especificación, un núcleo PKE y una capa KEM. En hardware, cada nivel administra su propio \texttt{keccak\_sponge}, la capa KEM se encarga delmuestreo de $y$, la multiplicación polinomial y la decodificación concatenada para recuperar el mensaje candidato $m'$ y la capa PKE, delegada al submódulo \texttt{hqc\_encrypt}, cuya arquitectura interna replica la ruta de cifrado de \texttt{hqc\_encaps} y se integra aquí como unidad funcional de re-cifrado para la transformada de Fujisaki-Okamoto.
+
+Desde su interfaz externa (Tabla~\ref{tab:ports-decaps}), el módulo recibe simultáneamente la clave de desencapsulación \texttt{dk} (291 palabras de 64~bits) y el texto cifrado $\texttt{ct} = (u, v, \texttt{salt})$ (555 palabras de 64~bits) mediante protocolos \textit{handshake} independientes. Compara palabra a palabra la salida $(u', v')$ de \texttt{hqc\_encrypt} contra el $\texttt{ct}$ recibido y una vez verificada la integridad del texto cifrado, entrega en cuatro palabras el secreto compartido válido \texttt{kk'} o el secreto de rechazo pseudoaleatorio \texttt{k\_rej}.
+
+\begin{table}[H]
+\centering
+\footnotesize
+\caption{Puertos de entrada y salida de \texttt{hqc\_decaps}.}\label{tab:ports-decaps}
+\begin{tabular}{l c c l}
+\toprule
+Puerto & Sentido & Bits & Descripción \\
+\midrule
+\texttt{clk} & \texttt{in} & 1 & Reloj principal del sistema (flanco de subida). \\
+\texttt{rst} & \texttt{in} & 1 & Reinicio síncrono activo en alto. \\
+\texttt{start} & \texttt{in} & 1 & Pulso de inicio de ejecución (válido cuando \texttt{ready}$=1$). \\
+\texttt{ready} & \texttt{out} & 1 & Indica que tanto \texttt{hqc\_decaps} como \texttt{hqc\_encrypt} están listos. \\
+\texttt{done} & \texttt{out} & 1 & Pulso de un ciclo al finalizar la entrega de \texttt{ss}. \\
+\texttt{dk\_valid} & \texttt{in} & 1 & Validez de la palabra de entrada en el canal de \texttt{dk}. \\
+\texttt{dk\_ready} & \texttt{out} & 1 & Listo para recibir palabras de \texttt{dk} (estado \texttt{ST\_INGEST}). \\
+\texttt{dk\_data} & \texttt{in} & 64 & Flujo de clave privada (291 palabras: \texttt{ek}, \texttt{seed\_dk}, $\sigma$, \texttt{seed\_kem}). \\
+\texttt{ct\_valid} & \texttt{in} & 1 & Validez de la palabra de entrada en el canal de \texttt{ct}. \\
+\texttt{ct\_ready} & \texttt{out} & 1 & Listo para recibir palabras de \texttt{ct} (estado \texttt{ST\_INGEST}). \\
+\texttt{ct\_data} & \texttt{in} & 64 & Flujo de texto cifrado (555 palabras: $u$, $v$ y \texttt{salt}, \textit{little-endian}). \\
+\texttt{out\_valid} & \texttt{out} & 1 & Validez de la palabra presente en el bus de salida. \\
+\texttt{out\_ready} & \texttt{in} & 1 & Aceptación de palabra por parte del módulo receptor (\textit{handshake}). \\
+\texttt{out\_data} & \texttt{out} & 64 & Secreto compartido (\texttt{kk'} si \texttt{reenc\_match}$=1$; \texttt{k\_rej} en caso contrario). \\
+\texttt{out\_last} & \texttt{out} & 1 & Marca la cuarta y última palabra de \texttt{ss} (índice 3). \\
+\texttt{reenc\_match} & \texttt{out} & 1 & Indica coincidencia exacta entre $(u', v')$ y $(u, v)$ tras el re-cifrado. \\
+\texttt{err} & \texttt{out} & 1 & Bandera pegajosa de error en \texttt{rs\_decoder} o \texttt{hqc\_encrypt}. \\
+\texttt{cycles} & \texttt{out} & 32 & Conteo total de ciclos desde \texttt{start} hasta tener \texttt{ss} listo. \\
+\texttt{cycles\_core} & \texttt{out} & 32 & Ciclos efectivos de cómputo medidos desde el fin de \texttt{ST\_INGEST}. \\
+\texttt{dbg\_state} & \texttt{out} & 4 & Codificación binaria del estado actual de la FSM maestra (\texttt{main\_state}). \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Arquitectura Interna}
+\subsubsection{Datapath}
+Para evitar almacenar dos copias completas de \texttt{ek} (2\,241~B), durante la ingesta las primeras 281 palabras de \texttt{dk} se bifurcan simultáneamente hacia \texttt{u\_kem\_sponge} para calcular $\texttt{tmp\_h} = \text{SHA3-256}(\texttt{ek}\,\|\,\texttt{0x01})$ y hacia el puerto de entrada de \texttt{hqc\_encrypt}, que las retiene internamente en espera de $m'$ y $\theta'$ para comenzar su operación.
+
+\paragraph{Registros de resultados intermedios}
+Se definieron los siguientes registros combinacionales para almacenar resultados intermedios y facilitar su lectura inmediata segun la etapa de ejecución:
+\begin{itemize}
+    \item \texttt{seed\_dk\_words} (4 palabras, 32~B), \texttt{sigma\_words} (2 palabras, 16~B) y \texttt{salt\_words} (2 palabras, 16~B): capturan los campos correspondientes de \texttt{dk} y \texttt{ct} durante \texttt{ST\_INGEST}.
+    \item \texttt{u\_last\_byte\_raw} (8~bits): conserva sin enmascarar el byte 2\,208 de $u$ para su comparación exacta y su inclusión en el cálculo de \texttt{k\_rej}.
+    \item \texttt{tmp\_h\_words} (4 palabras, 32~B): retiene el hash $\text{SHA3-256}(\texttt{ek}\,\|\,\texttt{0x01})$ generado al concluir la ingesta.
+    \item \texttt{rs\_decoder\_input\_bytes} (46 bytes) y \texttt{m\_prime\_bytes} (16 bytes): almacenan respectivamente los símbolos recuperados por \texttt{rm\_decoder} y el mensaje candidato $m'$ entregado por \texttt{rs\_decoder}.
+    \item \texttt{kk\_prime\_words} (4 palabras, 32~B), \texttt{theta\_prime\_words} (4 palabras, 32~B) y \texttt{k\_reject\_words} (4 palabras, 32~B): almacenan los secretos candidatos y la semilla $\theta'$ derivados mediante SHA3-512 y SHA3-256.
+\end{itemize}
+
+La Figura~\ref{fig:jerarquia_hqc_decaps} ilustra la integración de bloques en \texttt{hqc\_decaps}.
+
+\begin{figure}[H]
+\centering
+\resizebox{0.94\textwidth}{!}{%
+\begin{tikzpicture}[
+    >=Stealth,
+    font=\footnotesize,
+    every node/.style={align=center},
+    box/.style={draw=black, thick, fill=white},
+    subbox/.style={draw=black, thick, dashed, fill=white},
+    stage/.style={draw=black, thick, fill=white, minimum width=2.45cm, minimum height=0.68cm, inner sep=2pt},
+    wire/.style={->, semithick, draw=black},
+    biwire/.style={<->, semithick, draw=black},
+    bus/.style={line width=1.4pt, draw=black},
+    ext/.style={->, thick, draw=black}
+]
+
+    % =========================================================================
+    % 1. JERARQUÍA PRINCIPAL: hqc_decaps
+    % =========================================================================
+    \draw[box] (0, 0) rectangle (14.2, 9.1);
+    \node[anchor=north west] at (0.18, 8.95) {\textbf{\texttt{hqc\_decaps}}};
+
+    % =========================================================================
+    % 2. CONTROL, ESPONJA KEM Y RE-CIFRADO (COLUMNA IZQUIERDA)
+    % =========================================================================
+    \draw[box] (0.55, 6.75) rectangle (3.95, 8.20);
+    \node at (2.25, 7.475) {\textbf{Control FSM}\\\texttt{main\_state},\\sub-FSMs};
+
+    \draw[box] (0.55, 3.85) rectangle (3.95, 6.05);
+    \node at (2.25, 4.95) {\textbf{\texttt{u\_kem\_sponge}}\\\scriptsize(\texttt{keccak\_sponge})};
+
+    \draw[box] (0.55, 0.85) rectangle (3.95, 2.95);
+    \node at (2.25, 1.90) {\textbf{\texttt{u\_encrypt}}\\\texttt{hqc\_encrypt}\\\scriptsize(Re-cifrado PKE)};
+
+    % =========================================================================
+    % 3. MUESTREO, ARITMÉTICA Y DECODIFICACIÓN (COLUMNA CENTRAL)
+    % =========================================================================
+    \draw[box] (5.35, 6.95) rectangle (8.65, 8.05);
+    \node at (7.00, 7.50) {\textbf{\texttt{samplefxwtrej}}};
+
+    \draw[box] (5.35, 5.10) rectangle (8.65, 6.30);
+    \node at (7.00, 5.70) {\textbf{\texttt{poly\_mul2}}\\\scriptsize(\texttt{DUAL = false})};
+
+    \draw[subbox] (5.35, 2.40) rectangle (8.65, 4.55);
+    \node[anchor=north west] at (5.48, 4.45) {\textbf{Decoder RM-RS}};
+    \draw[box] (5.65, 3.35) rectangle (8.35, 3.95);
+    \node at (7.00, 3.65) {\textbf{\texttt{rm\_decoder}}};
+    \draw[box] (5.65, 2.55) rectangle (8.35, 3.15);
+    \node at (7.00, 2.85) {\textbf{\texttt{rs\_decoder}}};
+    \draw[wire] (7.00, 3.35) -- (7.00, 3.15);
+
+    \draw[box] (5.35, 0.85) rectangle (8.65, 1.90);
+    \node at (7.00, 1.375) {\textbf{\texttt{compare\_fsm}}\\\scriptsize(Verificación $(u',v')$)};
+
+    % =========================================================================
+    % 4. BANCO DE MEMORIAS (COLUMNA DERECHA)
+    % =========================================================================
+    \draw[subbox] (10, 0.85) rectangle (13.65, 8.20);
+    \node[anchor=north west] at (10.30, 8.15) {\textbf{Memorias}};
+
+    \node[stage] (by)   at (11.90, 7.15) {\texttt{u\_y\_position\_bank}\\($66\times 15$~b)};
+    \node[stage] (bct)  at (11.90, 5.45) {\texttt{u\_ct\_u\_ram},\\ \texttt{u\_ct\_v\_ram}\\($2\times 277\times 64$~b)};
+    \node[stage] (bpr)  at (11.90, 3.65) {\texttt{u\_product\_ram}\\($277\times 64$~b)};
+    \node[stage] (bacc) at (11.90, 1.85) {\texttt{u\_poly\_mul\_acc}\\($554\times 64$~b)};
+
+    % =========================================================================
+    % 5. CABLEADO INTERNO RESUMIDO (TRONCAL XOF, RE-CIFRADO Y BUS DE MEMORIA)
+    % =========================================================================
+    % Salida de u_kem_sponge (64 b) hacia samplefxwtrej
+    \draw[wire] (3.95, 5.40) -- (4.65, 5.40) |- node[above left, font=\scriptsize, pos=0.75] {\texttt{64~b}} (5.35, 7.50);
+
+    % Salida de u_encrypt (u', v') hacia compare_fsm
+    \draw[wire] (3.95, 1.375) -- node[above, font=\scriptsize] {\texttt{64~b}} (5.35, 1.375);
+
+    % Bus vertical central de interconexión con el banco de memorias
+    \draw[bus] (9.40, 1.375) -- (9.40, 7.50);
+
+    % Conexiones Módulos <-> Bus de memoria
+    \draw[biwire] (8.65, 7.50)  -- (9.40, 7.50);  % samplefxwtrej <-> banco y
+    \draw[biwire] (8.65, 5.70)  -- (9.40, 5.70);  % poly_mul2 <-> y, ct_u, product, acc
+    \draw[wire]   (9.40, 3.65)  -- (8.65, 3.65);  % ct_v, product -> rm_decoder
+    \draw[wire]   (9.40, 1.375) -- (8.65, 1.375); % ct_u, ct_v -> compare_fsm
+
+    % Conexión lectura de ct_u / ct_v hacia realineador k_rej en u_kem_sponge
+    \draw[wire] (9.40, 4.75) -- node[above, font=\scriptsize, pos=0.85] {\texttt{ct\_u}, \texttt{ct\_v}} (3.95, 4.75);
+
+    % Conexiones Bus de memoria <-> Memorias
+    \draw[biwire] (9.40, 7.15) -- (by.west);
+    \draw[biwire] (9.40, 5.45) -- (bct.west);
+    \draw[biwire] (9.40, 3.65) -- (bpr.west);
+    \draw[biwire] (9.40, 1.85) -- (bacc.west);
+
+    % =========================================================================
+    % 6. SEÑALES EXTERNAS (ENTIDAD hqc_decaps)
+    % =========================================================================
+    % Entradas (izquierda)
+    \draw[ext] (-2.2, 8.20) -- node[above, font=\scriptsize] {\texttt{clk}} (0, 8.20);
+    \draw[ext] (-2.2, 7.70) -- node[above, font=\scriptsize] {\texttt{rst}} (0, 7.70);
+    \draw[ext] (-2.2, 7.20) -- node[above, font=\scriptsize] {\texttt{start}} (0, 7.20);
+    \draw[ext] (-2.2, 6.65) -- node[above, font=\scriptsize] {\texttt{dk\_valid}} (0, 6.65);
+    \draw[ext] (-2.6, 6.10) -- node[above, font=\scriptsize] {\texttt{dk\_data [63:0]}} (0, 6.10);
+    \draw[ext] (-2.2, 5.55) -- node[above, font=\scriptsize] {\texttt{ct\_valid}} (0, 5.55);
+    \draw[ext] (-2.6, 5.00) -- node[above, font=\scriptsize] {\texttt{ct\_data [63:0]}} (0, 5.00);
+    \draw[ext] (-2.2, 4.45) -- node[above, font=\scriptsize] {\texttt{out\_ready}} (0, 4.45);
+
+    % Salidas (derecha)
+    \draw[ext] (14.2, 8.20) -- node[above, font=\scriptsize] {\texttt{ready}} (16.9, 8.20);
+    \draw[ext] (14.2, 7.65) -- node[above, font=\scriptsize] {\texttt{done}} (16.9, 7.65);
+    \draw[ext] (14.2, 7.10) -- node[above, font=\scriptsize] {\texttt{dk\_ready}} (16.9, 7.10);
+    \draw[ext] (14.2, 6.55) -- node[above, font=\scriptsize] {\texttt{ct\_ready}} (16.9, 6.55);
+    \draw[ext] (14.2, 6.00) -- node[above, font=\scriptsize] {\texttt{out\_valid}} (16.9, 6.00);
+    \draw[ext] (14.2, 5.45) -- node[above, font=\scriptsize] {\texttt{out\_last}} (16.9, 5.45);
+    \draw[ext] (14.2, 4.90) -- node[above, font=\scriptsize] {\texttt{out\_data [63:0]}} (17.2, 4.90);
+    \draw[ext] (14.2, 4.35) -- node[above, font=\scriptsize] {\texttt{reenc\_match}} (17.1, 4.35);
+    \draw[ext] (14.2, 3.80) -- node[above, font=\scriptsize] {\texttt{err}} (16.9, 3.80);
+    \draw[ext] (14.2, 3.25) -- node[above, font=\scriptsize] {\texttt{cycles [31:0]}} (17.1, 3.25);
+    \draw[ext] (14.2, 2.70) -- node[above, font=\scriptsize] {\texttt{cycles\_core [31:0]}} (17.5, 2.70);
+    \draw[ext] (14.2, 2.15) -- node[above, font=\scriptsize] {\texttt{dbg\_state [3:0]}} (17.2, 2.15);
+
+\end{tikzpicture}%
+}
+\caption{Jerarquía interna e interfaz externa de \texttt{hqc\_decaps}.}
+\label{fig:jerarquia_hqc_decaps}
+\end{figure}
+
+\subsubsection{Lógica de control}
+En \texttt{hqc\_decaps}, la máquina de estados maestra (\texttt{main\_state}) controla directamente la multiplexación de puertos hacia \texttt{u\_kem\_sponge} y el orden de almacenamiento de las memorias de texto cifrado (\texttt{u\_ct\_u\_ram} y \texttt{u\_ct\_v\_ram}), sin embargo, si se apoya de cuatro submáquinas de estado autonomas para separar responsabilidades a lo largo de la ejecución:
+\begin{itemize}
+    \item \texttt{reg\_feed\_fsm} se encarga de la inyección de semillas desde registros hacia \texttt{keccak\_sponge}.
+    \item \texttt{rm\_block\_fsm} y \texttt{rs\_decode\_fsm} gestionan cada decodificador en la etapa de decodificación concatenada.
+    \item \texttt{k\_reject\_feed\_fsm} se encarca de la realineación de bytes que se ingresaran al \texttt{keccal\_sponge} para generar la llave de rechazo.
+    \item \texttt{compare\_fsm} se dedica exclusivamente a la verificación palabra a palabra del re-cifrado.
+\end{itemize}
+
+La Tabla~\ref{tab:fsm-decaps} detalla los estados y transiciones de \texttt{main\_state}.
+
+\begin{table}[H]
+\centering
+\footnotesize
+\caption{Estados de la FSM maestra \texttt{main\_state} en \texttt{hqc\_decaps}.}\label{tab:fsm-decaps}
+\begin{tabular}{l >{\raggedright\arraybackslash}p{19em} >{\raggedright\arraybackslash}p{16em}}
+\toprule
+Estado & Acción y enrutamiento activo & Próximo estado \\
+\midrule
+\texttt{ST\_IDLE} & \texttt{ready}$\gets 1$ (si \texttt{encrypt\_ready}$=1$); si \texttt{start}: \texttt{encrypt\_start}$\gets 1$, reinicia contadores y prepara comando SHA3-256 & \texttt{ST\_INGEST} \\
+\texttt{ST\_INGEST} & \texttt{dk\_ready}, \texttt{ct\_ready}$\gets 1$; bifurca \texttt{ek} hacia \texttt{u\_kem\_sponge} y \texttt{u\_encrypt}; guarda \texttt{seed\_dk}, $\sigma$, \texttt{salt} y escribe $u,v$ en RAM; captura \texttt{tmp\_h} & \texttt{ST\_SAMPLE\_Y} cuando $\mathit{dk}=291 \land \mathit{ct}=555 \land \mathit{cap}=4$ \\
+\texttt{ST\_SAMPLE\_Y} & \texttt{reg\_feed\_fsm} envía $\texttt{seed\_dk}\,\|\,\texttt{0x01}$; \texttt{samplefxwtrej} extrae las 66 posiciones de $y$; emite \texttt{kem\_sponge\_abort} al concluir & \texttt{ST\_START\_POLY\_MUL} si \texttt{y\_sampler\_done}$=1$ \\
+\texttt{ST\_START\_POLY\_MUL} & espera disponibilidad de \texttt{poly\_mul2} y pulsa \texttt{poly\_mul\_start}$\gets 1$ & \texttt{ST\_WAIT\_POLY\_MUL} si \texttt{poly\_mul\_ready}$=1$ \\
+\texttt{ST\_WAIT\_POLY\_MUL} & \texttt{poly\_mul2} (\texttt{DUAL = false}) lee $y$ y \texttt{u\_ct\_u\_ram} para calcular $y \cdot u$ en \texttt{u\_product\_ram} & \texttt{ST\_DECODE\_M\_PRIME} (\texttt{decode\_go}$\gets 1$) si \texttt{poly\_mul\_done}$=1$ \\
+\texttt{ST\_DECODE\_M\_PRIME} & \texttt{rm\_block\_fsm} lee $v \oplus (y\cdot u)$ por bloques hacia \texttt{rm\_decoder}; \texttt{rs\_decode\_fsm} reconstruye $m'$ & \texttt{ST\_HASH\_G} (\texttt{reg\_feed\_go}$\gets 1$) si \texttt{decode\_finished}$=1$ \\
+\texttt{ST\_HASH\_G} & \texttt{reg\_feed\_fsm} envía $\texttt{tmp\_h}\,\|\,m'\,\|\,\texttt{salt}\,\|\,\texttt{0x00}$; captura \texttt{kk'} (4 palabras) y $\theta'$ (4 palabras) & \texttt{ST\_SEND\_ENCRYPT\_INPUT} cuando $\mathit{cap}=8$ \\
+\texttt{ST\_SEND\_ENCRYPT\_INPUT} & serializa 6 palabras ($m'$ y $\theta'$) hacia el puerto de entrada de \texttt{u\_encrypt} & \texttt{ST\_RE\_ENCRYPT} (\texttt{k\_reject\_feed\_go}$\gets 1$) en palabra~5 \\
+\texttt{ST\_RE\_ENCRYPT} & en paralelo: \texttt{k\_reject\_feed\_fsm} alimenta \texttt{u\_kem\_sponge} para obtener \texttt{k\_rej} y \texttt{compare\_fsm} verifica $(u',v')$ contra las RAM de \texttt{ct} & \texttt{ST\_OUTPUT\_SS} cuando \texttt{u\_encrypt} y \texttt{k\_rej} terminan \\
+\texttt{ST\_OUTPUT\_SS} & \texttt{out\_valid}$\gets 1$; entrega 4 palabras de \texttt{kk'} (\texttt{reenc\_match}$=1$) o \texttt{k\_rej} ($0$) según \texttt{out\_ready} & \texttt{ST\_DONE} tras entregar la palabra~3 \\
+\texttt{ST\_DONE} & \texttt{done}$\gets 1$ (pulso de un ciclo) & \texttt{ST\_IDLE} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+La Figura~\ref{fig:fsm_hqc_decaps} muestra el diagrama de estados de la máquina de estados maestra (\texttt{main\_state}) en \texttt{hqc\_decaps}.
+
+\begin{figure}[H]
+\centering
+\resizebox{\textwidth}{!}{%
+\begin{tikzpicture}[
+    ->,
+    >=Stealth,
+    every state/.style={thick, fill=gray!8, minimum size=1.70cm, inner sep=1.5pt, font=\ttfamily\scriptsize, align=center},
+    every edge/.style={draw, thick},
+    lbl/.style={font=\footnotesize, align=center, fill=white, inner sep=1.5pt, rounded corners=1pt}
+]
+    % --- Fila 1: inicio, ingesta bifurcada y muestreo de y (izquierda a derecha) ---
+    \node[state, initial above, initial text={rst}] (idle)   at (0, 0)    {ST\_IDLE};
+    \node[state]                                     (ingest) at (5.2, 0)  {ST\_INGEST};
+    \node[state]                                     (sampy)  at (10.8, 0) {ST\_SAMPLE\_Y};
+    \node[state]                                     (stmul)  at (15.8, 0) {ST\_START\_\\POLY\_MUL};
+
+    % --- Fila 2: producto y*u, decodificación RM-RS y hash G (derecha a izquierda) ---
+    \node[state] (wtmul)  at (15.8, -4.6) {ST\_WAIT\_\\POLY\_MUL};
+    \node[state] (decode) at (10.6, -4.6) {ST\_DECODE\_\\M\_PRIME};
+    \node[state] (hashg)  at (5.2, -4.6)  {ST\_HASH\_G};
+    \node[state] (sendenc)at (0, -4.6)    {ST\_SEND\_\\ENCRYPT};
+
+    % --- Fila 3: re-cifrado paralelo, salida de ss y cierre (izquierda a derecha) ---
+    \node[state] (reenc) at (0, -9.0)    {ST\_RE\_\\ENCRYPT};
+    \node[state] (outss) at (6.8, -9.0)  {ST\_OUTPUT\_SS};
+    \node[state] (done)  at (13.6, -9.0) {ST\_DONE};
+
+    % --- Transiciones Fila 1 ---
+    \path (idle)   edge node[above=3pt, lbl] {\texttt{start}=1\\$\land\;\texttt{encrypt\_ready}=1$} (ingest)
+          (ingest) edge[loop above] node[above=2pt, lbl] {$\mathit{dk}<291 \lor \mathit{ct}<555 \lor \mathit{cap}<4$} (ingest)
+          (ingest) edge node[above=3pt, lbl] {ingesta completa\\$\land\;\mathit{cap}=4$} (sampy)
+          (sampy)  edge[loop above] node[above=2pt, lbl] {\texttt{y\_sampler\_done}=0} (sampy)
+          (sampy)  edge node[above=3pt, lbl] {\texttt{y\_sampler\_done}=1\\(\texttt{abort}$\gets 1$)} (stmul);
+
+    % --- Transiciones Fila 2 ---
+    \path (stmul)  edge[loop right] node[right=2pt, lbl] {\texttt{poly\_mul\_ready}=0} (stmul)
+          (stmul)  edge node[right=3pt, lbl] {\texttt{poly\_mul\_ready}=1} (wtmul)
+          (wtmul)  edge[loop right] node[right=2pt, lbl] {\texttt{poly\_mul\_done}=0} (wtmul)
+          (wtmul)  edge node[above=3pt, lbl] {\texttt{poly\_mul\_done}=1\\(\texttt{decode\_go}$\gets 1$)} (decode)
+          (decode) edge[loop above] node[above=2pt, lbl] {\texttt{decode\_finished}=0} (decode)
+          (decode) edge node[above=3pt, lbl] {\texttt{decode\_finished}=1} (hashg)
+          (hashg)  edge[loop above] node[above=2pt, lbl] {$\mathit{cap}<8$} (hashg)
+          (hashg)  edge node[above=3pt, lbl] {$\mathit{cap}=8$} (sendenc);
+
+    % --- Transiciones Fila 3 ---
+    \path (sendenc) edge[loop left] node[left=2pt, lbl] {$\neg(\texttt{in\_ready}\land\mathit{idx}=5)$} (sendenc)
+          (sendenc) edge node[left=3pt, lbl] {\texttt{encrypt\_in\_ready}=1\\$\land\;\mathit{idx}=5$} (reenc)
+          (reenc)   edge[loop left] node[left=2pt, lbl] {$\neg(\text{enc\_done}\land\text{krej\_fin})$} (reenc)
+          (reenc)   edge node[above=3pt, lbl] {\texttt{encrypt\_done}=1\\$\land\;\texttt{k\_rej}$ listo ($\mathit{cap}=4$)} (outss)
+          (outss)   edge[loop below] node[below=2pt, lbl] {\texttt{out\_ready}=0 $\lor$ $\mathit{idx}<3$} (outss)
+          (outss)   edge node[above=3pt, lbl] {\texttt{out\_ready}=1\\$\land\;\mathit{idx}=3$} (done);
+
+    % --- Retorno perimetral limpio ST_DONE -> ST_IDLE ---
+    \draw[->, thick, rounded corners=8pt]
+        (done.south) -- (13.6, -11.4) -- (-2.2, -11.4) -- (-2.2, 0) -- (idle.west);
+    \node[lbl] at (6.8, -11.4) {1 ciclo (\texttt{done}=1)};
+\end{tikzpicture}%
+}
+\caption{Diagrama de estados de la unidad de control de \texttt{hqc\_decaps}.}
+\label{fig:fsm_hqc_decaps}
+\end{figure}
