@@ -82,9 +82,35 @@
 \usepackage{algorithm}
 \usepackage{algpseudocode}   % del paquete algorithmicx
 \usepackage{tikz}
-\usetikzlibrary{automata, positioning, arrows.meta, calc, backgrounds, fit, decorations.pathreplacing, shadows}
+\usetikzlibrary{automata, positioning, arrows.meta, calc, backgrounds, fit, decorations.pathreplacing, shapes.geometric}
 \usepackage{pdflscape}
 \usepackage{rotating}
+
+\definecolor{sec}{RGB}{200,0,0}
+\definecolor{pub}{RGB}{0,128,0}
+\definecolor{rnd}{RGB}{0,0,230}
+\newcommand{\rs}[1]{\textcolor{sec}{#1}}
+\newcommand{\gp}[1]{\textcolor{pub}{#1}}
+\newcommand{\bz}[1]{\textcolor{rnd}{#1}}
+\newcommand{\cat}{\ensuremath{\Vert}}
+
+\tikzset{
+  >={Stealth[length=2.2mm]},
+  every node/.style={font=\small},
+  proc/.style={draw, rectangle, thick, minimum width=3.8cm, minimum height=1.8cm, align=center, inner sep=3pt},
+  big/.style={proc, minimum width=4.4cm, minimum height=2.4cm},
+  io/.style={draw, rectangle, thick, minimum size=0.55cm, inner sep=0pt},
+  cc/.style={draw, circle, thick, minimum size=0.8cm, inner sep=0pt},
+  par/.style={draw, trapezium, trapezium left angle=70, trapezium right angle=110, thick, minimum width=3.8cm, minimum height=2.6cm, align=center},
+  w/.style={->, thick},
+  lab/.style={font=\footnotesize, align=center, inner sep=1.5pt},
+  ttl/.style={font=\bfseries\normalsize, anchor=west},
+  dom/.style={font=\tiny}
+}
+% etiqueta sobre/bajo una flecha horizontal: \lb{(x,y)}{arriba}{abajo}
+\newcommand{\lb}[3]{\node[lab,anchor=south] at #1 {#2}; \node[lab,anchor=north] at #1 {#3};}
+\newcommand{\dom}[1]{{\scriptsize #1}}
+
 
 \definecolor{headerbg}{RGB}{235, 240, 248}
 \definecolor{subhead}{RGB}{30, 58, 95}

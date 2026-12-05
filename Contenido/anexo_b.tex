@@ -1,58 +1,22 @@
-\documentclass[10pt]{article}
-\usepackage[landscape,a4paper,margin=0.8cm]{geometry}
-\usepackage[utf8]{inputenc}
-\usepackage[T1]{fontenc}
-\usepackage{lmodern}
-\usepackage{amsmath,amssymb}
-\usepackage{xcolor}
-\usepackage{tikz}
-\usepackage{adjustbox}
-\usetikzlibrary{arrows.meta,positioning,calc,shapes.geometric}
-\pagestyle{empty}
-\setlength{\parindent}{0pt}
+\setcounter{chapter}{2} % Fija la letra "A" para figuras y tablas (Figura A.1, Tabla A.1...)
+\setcounter{figure}{0}
+\setcounter{table}{0}
+\addcontentsline{toc}{chapter}{Anexo B: Diagrama referencial de flujo de datos de HQC-128}
 
-% Convencion HQC: rojo = dato secreto, verde = dato publico, azul = aleatoriedad de un solo uso
-\definecolor{sec}{RGB}{200,0,0}
-\definecolor{pub}{RGB}{0,128,0}
-\definecolor{rnd}{RGB}{0,0,230}
-\newcommand{\rs}[1]{\textcolor{sec}{#1}}
-\newcommand{\gp}[1]{\textcolor{pub}{#1}}
-\newcommand{\bz}[1]{\textcolor{rnd}{#1}}
-\newcommand{\cat}{\ensuremath{\Vert}}
+\begin{landscape}
 
-\tikzset{
-  >={Stealth[length=2.2mm]},
-  every node/.style={font=\small},
-  proc/.style={draw, rectangle, thick, minimum width=3.8cm, minimum height=1.8cm, align=center, inner sep=3pt},
-  big/.style={proc, minimum width=4.4cm, minimum height=2.4cm},
-  io/.style={draw, rectangle, thick, minimum size=0.55cm, inner sep=0pt},
-  cc/.style={draw, circle, thick, minimum size=0.8cm, inner sep=0pt},
-  par/.style={draw, trapezium, trapezium left angle=70, trapezium right angle=110, thick, minimum width=3.8cm, minimum height=2.6cm, align=center},
-  w/.style={->, thick},
-  lab/.style={font=\footnotesize, align=center, inner sep=1.5pt},
-  ttl/.style={font=\bfseries\normalsize, anchor=west},
-  dom/.style={font=\tiny}
-}
-% etiqueta sobre/bajo una flecha horizontal: \lb{(x,y)}{arriba}{abajo}
-\newcommand{\lb}[3]{\node[lab,anchor=south] at #1 {#2}; \node[lab,anchor=north] at #1 {#3};}
-\newcommand{\dom}[1]{{\scriptsize #1}}
-\begin{document}
-% ===================== KEYGEN =====================
-\noindent\begin{adjustbox}{max totalsize={\textwidth}{0.94\textheight},center}
+\chapter*{Anexo B: Diagrama referencial de flujo de datos de HQC-128}\label{anexo:flujograma}
+\begin{figure}[H]
+\centering
+\begin{adjustbox}{max width=\linewidth, max totalheight=0.92\textheight, keepaspectratio}
 \begin{tikzpicture}
-% ---- Derivacion desde Entropy Input (KAT)
-\node[ttl] at (0,1.5) {Derivaci\'on desde Entropy Input para KATs};
-\node[io] (a0) at (0,0) {};
-\node[proc] (p1) at (4.6,0) {SHAKE256\\prng\_init\\[2pt]\dom{prng\_domain\_separator = \textbackslash 00}};
-\node[proc] (p2) at (11.2,0) {SHAKE256\\prng\_init\\[2pt]\dom{prng\_domain\_separator = \textbackslash 00}};
-\node[proc] (p3) at (17.8,0) {SHAKE256\\xof\_init\\[2pt]\dom{xof\_domain\_separator = \textbackslash 01}};
-\node[io] (a1) at (22.4,0) {};
-\draw[w] (a0) -- (p1); \lb{(1.55,0)}{inc\_seed}{48 bytes}
-\draw[w] (p1) -- (p2); \lb{(7.9,0)}{prng.read(48)\\Count seed}{48 bytes}
-\draw[w] (p2) -- (p3); \lb{(14.5,0)}{prng.read(32)\\\rs{seed\_KEM}}{32 bytes}
-\draw[w] (p3) -- (a1); \lb{(20.85,0)}{xof\_state}{}
 
-% ---- Generacion de semillas
+% =====================================================================
+% FILA 1 (y = 0)
+% =====================================================================
+
+% 1. Generacion de semillas
+\begin{scope}[xshift=0cm, yshift=0cm]
 \node[ttl] at (0,-2.3) {Generaci\'on de semillas};
 \node[io] (b0) at (0,-4.2) {};
 \node[proc,minimum height=2.8cm] (I) at (10,-4.2) {I(str)\\SHA3-512\\[2pt]\dom{I\_domain\_separator = \textbackslash 02}};
@@ -80,8 +44,10 @@
 \node[lab,anchor=north] at (13.9,-5.2) {32 bytes};
 \draw[w] (xdk) -- (b1); \node[lab,anchor=south] at (20.9,-3.2) {ctx\_PKE.dk};
 \draw[w] (xek) -- (b2); \node[lab,anchor=south] at (20.9,-5.2) {ctx\_PKE.ek};
+\end{scope}
 
-% ---- Generacion de ruido
+% 2. Generacion de ruido
+\begin{scope}[xshift=25.5cm, yshift=5.9cm]
 \node[ttl] at (0,-8.2) {Generaci\'on de ruido\quad\normalfont\small $w=66$,\ $n=17669$ bits $=2209$ bytes};
 \node[io] (c0) at (0,-10.0) {};
 \node[proc,minimum width=4.8cm,minimum height=1.2cm] (sfw) at (5.2,-10.0) {sample\_fixed\_wt\_rej()};
@@ -103,43 +69,10 @@
 \node[lab,anchor=north west] at (9.6,-14.0) {Longitud $=n$};
 \draw[w] (vm.east) -- (cs.west);
 \draw[w] (cs.east) -- (c2); \node[lab,anchor=south] at (23.3,-12.2) {\gp{$S$}}; \node[lab,anchor=north] at (23.3,-12.2) {Long. $=n$};
+\end{scope}
 
-% ---- Empaquetamiento de claves
-\node[ttl] at (0,-15.8) {Empaquetamiento de claves};
-\node[io] (d0) at (0,-17.4) {};
-\node[io] (d1) at (0,-18.9) {};
-\node[cc] (k1) at (5.2,-17.4) {\cat};
-\node[io] (d2) at (0,-21.0) {};
-\node[io] (d3) at (0,-22.5) {};
-\node[io] (d4) at (0,-24.0) {};
-\node[cc] (kA) at (6.8,-21.0) {\cat};
-\node[cc] (kB) at (11.0,-21.0) {\cat};
-\node[cc] (kC) at (15.2,-21.0) {\cat};
-\node[io] (d5) at (23.4,-17.4) {};
-\node[io] (d6) at (23.4,-21.0) {};
-\draw[w] (d0) -- (k1); \lb{(2.6,-17.4)}{\gp{seed\_PKE.ek}}{32 bytes}
-\draw[w] (d1.east) -| (k1.south);
-\node[lab,anchor=south west] at (0.5,-18.9) {\gp{$S$}}; \node[lab,anchor=north west] at (0.5,-18.9) {2209 bytes};
-\draw[w] (k1) -- (d5);
-\lb{(14.5,-17.4)}{\gp{seed\_PKE.ek $\Vert$ $S$ = ek\_KEM = pk}}{2241 bytes}
-\draw[w] (6.8,-17.4) -- (kA.north);
-\node[lab,anchor=west] at (6.9,-19.2) {\gp{ek\_KEM}\\2241 bytes};
-\draw[w] (d2) -- (kA); \lb{(3.2,-21.0)}{\rs{seed\_PKE.dk} = \rs{dk\_PKE}}{32 bytes}
-\draw[w] (kA) -- (kB);
-\draw[w] (d3.east) -| (kB.south); \node[lab,anchor=south west] at (0.5,-22.5) {\rs{$\sigma$}}; \node[lab,anchor=north west] at (0.5,-22.5) {16 bytes};
-\draw[w] (kB) -- (kC);
-\draw[w] (d4.east) -| (kC.south); \node[lab,anchor=south west] at (0.5,-24.0) {\rs{seed\_KEM}}; \node[lab,anchor=north west] at (0.5,-24.0) {32 bytes};
-\draw[w] (kC) -- (d6);
-\node[lab,anchor=south] at (19.3,-21.0) {\rs{dk\_KEM = sk}}; \node[lab,anchor=north] at (19.3,-21.0) {2321 bytes};
-\node[lab,anchor=south west] at (15.9,-21.7) {\rs{ek\_KEM $\Vert$ dk\_PKE $\Vert$ $\sigma$ $\Vert$ seed\_KEM}};
-\end{tikzpicture}
-\end{adjustbox}
-
-\clearpage
-% ===================== ENCAPS =====================
-\noindent\begin{adjustbox}{max totalsize={\textwidth}{0.94\textheight},center}
-\begin{tikzpicture}
-% ---- Derivacion de clave
+% 3. Derivacion de clave
+\begin{scope}[xshift=53.5cm, yshift=-4.2cm]
 \node[ttl] at (0,1.9) {Derivaci\'on de clave};
 \node[io] (e0) at (0,0) {};
 \node[proc] (H) at (6.0,0) {H(str)\\SHA3-256\\[2pt]\dom{H\_domain\_separator = \textbackslash 01}};
@@ -159,8 +92,14 @@
 \draw[w] ([yshift=6mm]G.east) -- (eK); \draw[w] ([yshift=-6mm]G.east) -- (eT);
 \node[lab,anchor=south] at (21.4,0.6) {[0:32]\ \rs{$K$ = ss}}; \node[lab,anchor=north] at (21.4,0.6) {32 bytes};
 \node[lab,anchor=south] at (21.4,-0.6) {[32:64]\ \bz{$\theta$}}; \node[lab,anchor=north] at (21.4,-0.6) {32 bytes};
+\end{scope}
 
-% ---- Generacion de ruido y error
+% =====================================================================
+% FILA 2 (y = -11.5)
+% =====================================================================
+
+% 4. Generacion de ruido y error
+\begin{scope}[xshift=0cm, yshift=-6.2cm]
 \node[ttl] at (0,-5.4) {Generaci\'on de ruido y error};
 \node[io] (n0) at (0,-7.2) {};
 \node[proc,minimum height=1.6cm] (xt) at (5.0,-7.2) {SHAKE256\\xof\_init\\\dom{xof\_domain\_separator = \textbackslash 01}};
@@ -193,8 +132,10 @@
 \draw[w] (ub) -- (nu); \node[lab,anchor=south] at (26.6,-11.4) {\gp{$u$}}; \node[lab,anchor=north] at (26.6,-11.4) {2209 bytes};
 \draw[w] (2.0,-11.4) |- (nS.west); \node[lab,anchor=south west] at (2.1,-14.4) {[32:2241]\ \gp{$S$}}; \node[lab,anchor=north west] at (2.1,-14.4) {2241 bytes};
 \node[lab,anchor=south west] at (2.05,-11.4) {[0:32]\\\gp{seed\_PKE.ek}};
+\end{scope}
 
-% ---- Codificacion concatenada
+% 5. Codificacion concatenada + Encapsulacion
+\begin{scope}[xshift=30.0cm, yshift=4.6cm]
 \node[ttl] at (0,-16.2) {Codificaci\'on concatenada\quad\normalfont\small C.Encode($m$)};
 \node[io] (m0) at (0,-18.0) {};
 \node[proc,minimum width=5.0cm,minimum height=2.6cm] (rs) at (6.0,-18.0) {Codificador Reed-Solomon\\rs\_encode()\\[2pt]\dom{RS(46,16): $n=46$, $k=16$, $\delta=15$ s\'imbolos}};
@@ -204,7 +145,6 @@
 \draw[w] (rs) -- (rm); \lb{(10.8,-18.0)}{RS codeword}{46 bytes}
 \draw[w] (rm) -- (m1); \lb{(19.5,-18.0)}{codeword concatenada = \gp{$Cm$}}{2209 bytes}
 
-% ---- Encapsulacion
 \node[ttl] at (0,-20.2) {Encapsulaci\'on};
 \node[io] (q1) at (0,-21.6) {}; \node[io] (q2) at (0,-23.0) {}; \node[io] (q3) at (0,-24.4) {};
 \node[proc,minimum width=6.8cm,minimum height=3.4cm] (vb) at (6.5,-23.0) {$v = \text{codeword} + \text{truncate}(sr_2 + e)$\\[3pt]$v = \gp{Cm}\oplus\text{truncate}(\gp{s}\cdot\bz{r_2}\oplus\bz{e},\,\ell)$};
@@ -217,21 +157,17 @@
 \draw[w] (q1) -- (q1 -| vb.west); \node[lab,anchor=south west] at (0.4,-21.6) {\bz{$e$}\ (2209 bytes)};
 \draw[w] (q2) -- (q2 -| vb.west); \node[lab,anchor=south west] at (0.4,-23.0) {\bz{$r_2$}\ (2209 bytes)};
 \draw[w] (q3) -- (q3 -| vb.west); \node[lab,anchor=south west] at (0.4,-24.4) {\gp{$S$}\ (2209 bytes)};
-\draw[w] (q4.north) -- (vb.south); \node[lab,anchor=west] at (6.6,-25.9) {\gp{$Cm$}\ (2209 bytes)};
+\draw[w] (q4.north) -- (vb.south); \node[lab,anchor=west] at (6.6,-25.9) {\gp{$Cm$}\ (2208 bytes)};
 \draw[w] (vb) -- (v1); 
-\node[lab,anchor=south] at (11.6,-23.0) {\gp{$v$}}; \node[lab,anchor=north] at (11.6,-23.0) {2209 bytes};
+\node[lab,anchor=south] at (11.6,-23.0) {\gp{$v$}}; \node[lab,anchor=north] at (11.6,-23.0) {2208 bytes};
 \draw[w] (q5.north) -- (v1.south); \node[lab,anchor=west] at (13.5,-25.9) {\gp{$u$}\ (2209 bytes)};
-\draw[w] (v1) -- (v2); \node[lab,anchor=south] at (16.2,-23.0) {$v\Vert u$ = c\_PKE}; \node[lab,anchor=north] at (16.2,-23.0) {4418 bytes};
+\draw[w] (v1) -- (v2); \node[lab,anchor=south] at (16.2,-23.0) {$u\Vert v$ = c\_PKE}; \node[lab,anchor=north] at (16.2,-23.0) {4417 bytes};
 \draw[w] (q6.north) -- (v2.south); \node[lab,anchor=west] at (19.1,-25.9) {\bz{salt}\ (16 bytes)};
-\draw[w] (v2) -- (q7); \node[lab,anchor=south] at (21.9,-23.0) {$v\Vert u\Vert$salt}; \node[lab,anchor=north] at (21.9,-23.0) {\gp{c\_KEM = ct}\\4434 bytes};
-\end{tikzpicture}
-\end{adjustbox}
+\draw[w] (v2) -- (q7); \node[lab,anchor=south] at (21.9,-23.0) {$u\Vert v\Vert$salt}; \node[lab,anchor=north] at (21.9,-23.0) {\gp{c\_KEM = ct}\\4433 bytes};
+\end{scope}
 
-\clearpage
-% ===================== DECAPS =====================
-\noindent\begin{adjustbox}{max totalsize={\textwidth}{0.94\textheight},center}
-\begin{tikzpicture}
-% ---- Descifrado
+% 6. Descifrado
+\begin{scope}[xshift=56.5cm, yshift=-12.6cm]
 \node[ttl] at (0,1.0) {Descifrado};
 \node[io] (s0) at (0,-0.6) {};
 \node[io] (sek) at (8.4,-0.6) {};
@@ -255,16 +191,22 @@
 \draw[thick] (t0) -- (2.8,-7.4); \draw[w] (2.8,-7.4) -- (15.0,-7.4);
 \draw[thick] (2.8,-7.4) -- (2.8,-10.4); \draw[w] (2.8,-10.4) -- (tsl);
 \draw[thick] (6.6,-7.4) -- (6.6,-8.6); \draw[w] (6.6,-8.6) -- (15.0,-8.6);
-\node[lab,anchor=south west] at (0.45,-7.4) {\gp{c\_KEM = ct}}; \node[lab,anchor=north west] at (0.45,-7.4) {4434 bytes};
-\node[lab,anchor=south west] at (2.9,-7.4) {c\_PKE = $v\Vert u$\ (4418 bytes)};
+\node[lab,anchor=south west] at (0.45,-7.4) {\gp{c\_KEM = ct}}; \node[lab,anchor=north west] at (0.45,-7.4) {4433 bytes};
+\node[lab,anchor=south west] at (2.9,-7.4) {c\_PKE = $u\Vert v$\ (4417 bytes)};
 \node[lab,anchor=south west] at (6.7,-7.4) {};
-\node[lab,anchor=south west] at (9.3,-7.4) {[0:2209]\ \gp{$v$}\ (2209 bytes)};
-\node[lab,anchor=north west] at (6.7,-8.6) {[2209:4418]\ \gp{$u$}\ (2209 bytes)};
+\node[lab,anchor=south west] at (9.3,-7.4) {[0:2207]\ \gp{$v$}\ (2208 bytes)};
+\node[lab,anchor=north west] at (6.7,-8.6) {[2208:4417]\ \gp{$u$}\ (2209 bytes)};
 \node[lab,anchor=south west] at (2.9,-10.4) {\bz{salt}\ (16 bytes)};
-\draw[w] (cd) -- (dc); \node[lab,anchor=south] at (21.5,-8.0) {codeword}; \node[lab,anchor=north] at (21.5,-8.0) {2209 bytes};
+\draw[w] (cd) -- (dc); \node[lab,anchor=south] at (21.5,-8.0) {codeword}; \node[lab,anchor=north] at (21.5,-8.0) {2208 bytes};
 \draw[w] (dc) -- (mp); \node[lab,anchor=south] at (29.1,-8.0) {\bz{$m'$}}; \node[lab,anchor=north] at (29.1,-8.0) {16 bytes};
+\end{scope}
 
-% ---- Re-derivacion de clave
+% =====================================================================
+% FILA 3 (y = -25.0)
+% =====================================================================
+
+% 7. Re-derivacion de clave
+\begin{scope}[xshift=0cm, yshift=-12.8cm]
 \node[ttl] at (0,-12.2) {Re-derivaci\'on de clave};
 \node[io] (r0) at (0,-14.0) {};
 \node[proc] (rH) at (6.0,-14.0) {H(str)\\SHA3-256\\[2pt]\dom{H\_domain\_separator = \textbackslash 01}};
@@ -284,8 +226,10 @@
 \draw[w] ([yshift=6mm]rG.east) -- (rK); \draw[w] ([yshift=-6mm]rG.east) -- (rT);
 \node[lab,anchor=south] at (21.4,-13.4) {[0:32]\ \rs{$K'$ = ss$'$}}; \node[lab,anchor=north] at (21.4,-13.4) {32 bytes};
 \node[lab,anchor=south] at (21.4,-14.6) {[32:64]\ \bz{$\theta'$}}; \node[lab,anchor=north] at (21.4,-14.6) {32 bytes};
+\end{scope}
 
-% ---- Transformada de Fujisaki-Okamoto
+% 8. Transformada de Fujisaki-Okamoto
+\begin{scope}[xshift=27.5cm, yshift=-5.8cm]
 \node[ttl] at (0,-19.2) {Transformada de Fujisaki-Okamoto};
 \node[io] (f1) at (0,-20.8) {}; \node[io] (f2) at (0,-22.2) {}; \node[io] (f3) at (0,-23.6) {};
 \node[proc,minimum width=4.2cm,minimum height=3.4cm] (pe) at (7.0,-22.2) {pke\_encrypt};
@@ -295,11 +239,13 @@
 \draw[w] (f1) -- (f1 -| pe.west); \node[lab,anchor=south west] at (0.4,-20.8) {\gp{ek\_KEM} (2241 bytes)};
 \draw[w] (f2) -- (f2 -| pe.west); \node[lab,anchor=south west] at (0.4,-22.2) {\bz{$m'$} (16 bytes)};
 \draw[w] (f3) -- (f3 -| pe.west); \node[lab,anchor=south west] at (0.4,-23.6) {\bz{$\theta'$} (32 bytes)};
-\draw[w] (pe) -- (fc); \node[lab,anchor=south] at (10.7,-22.2) {c\_PKE$'$}; \node[lab,anchor=north] at (10.7,-22.2) {4418 bytes};
+\draw[w] (pe) -- (fc); \node[lab,anchor=south] at (10.7,-22.2) {c\_PKE$'$}; \node[lab,anchor=north] at (10.7,-22.2) {4417 bytes};
 \draw[w] (fs.north) -- (fc.south); \node[lab,anchor=west] at (14.5,-24.0) {\bz{salt} (16 bytes)};
-\draw[w] (fc) -- (fo); \node[lab,anchor=south] at (17.7,-22.2) {c\_PKE$'\Vert$salt}; \node[lab,anchor=north] at (17.7,-22.2) {c\_KEM$'$, 4434 bytes};
+\draw[w] (fc) -- (fo); \node[lab,anchor=south] at (17.7,-22.2) {c\_PKE$'\Vert$salt}; \node[lab,anchor=north] at (17.7,-22.2) {c\_KEM$'$, 4433 bytes};
+\end{scope}
 
-% ---- Rechazo de K'
+% 9. Rechazo de K' + Verificacion
+\begin{scope}[xshift=53.5cm, yshift=1.6cm]
 \node[ttl] at (0,-26.6) {Rechazo de $K'$};
 \node[io] (j1) at (0,-28.2) {}; \node[io] (j2) at (0,-29.6) {}; \node[io] (j3) at (0,-31.0) {};
 \node[cc] (jc1) at (5.0,-28.2) {\cat};
@@ -309,16 +255,19 @@
 \draw[w] (j1) -- (jc1); \lb{(2.5,-28.2)}{H.hash}{32 bytes}
 \draw[w] (j2.east) -| (jc1.south); \node[lab,anchor=south west] at (0.4,-29.6) {\rs{$\sigma$}}; \node[lab,anchor=north west] at (0.4,-29.6) {16 bytes};
 \draw[w] (jc1) -- (jc2);
-\draw[w] (j3.east) -| (jc2.south); \node[lab,anchor=south west] at (0.4,-31.0) {\gp{c\_KEM = ct}}; \node[lab,anchor=north west] at (0.4,-31.0) {2241 bytes};
-\draw[w] (jc2) -- (J); \lb{(10.2,-28.2)}{H.hash $\Vert$ \rs{$\sigma$} $\Vert$ \gp{c\_KEM}}{2289 bytes}
+\draw[w] (j3.east) -| (jc2.south); \node[lab,anchor=south west] at (0.4,-31.0) {\gp{c\_KEM = ct}}; \node[lab,anchor=north west] at (0.4,-31.0) {4433 bytes};
+\draw[w] (jc2) -- (J); \lb{(10.2,-28.2)}{H.hash $\Vert$ \rs{$\sigma$} $\Vert$ \gp{c\_KEM}}{4481 bytes}
 \draw[w] (J) -- (jo); \lb{(18.0,-28.2)}{\rs{$\bar K$}}{32 bytes}
 
-% ---- Verificacion
 \node[ttl] at (22.6,-26.6) {Verificaci\'on};
 \node[proc,minimum width=8.4cm,minimum height=1.6cm] (vf) at (27.4,-28.4) {$m' = \bot\ \ \lor\ \ c'_{\mathrm{KEM}} \neq c_{\mathrm{KEM}}$};
 \node[anchor=north] (res) at (27.4,-30.4) {$\rs{K'} = \begin{cases}\rs{\bar K}, & \text{si } m' = \bot \text{ o } c'_{\mathrm{KEM}} \neq c_{\mathrm{KEM}},\\ \rs{K'}, & \text{en caso correcto.}\end{cases}$};
 \draw[w] (vf.south) -- (res.north);
+\end{scope}
+
 \end{tikzpicture}
 \end{adjustbox}
-
-\end{document}
+\caption{Flujo de datos completo de las etapas funcionales de HQC-128.}
+\label{fig:hqc128-flujo-completo}
+\end{figure}
+\end{landscape}
