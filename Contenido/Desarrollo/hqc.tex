@@ -1,14 +1,28 @@
 \section{GENERACIÓN DE CLAVE \texttt{hqc\_keygen}}
 Este módulo es la unidad integradora encargada de ejecutar el algoritmo \textsc{HQC.KEM-KeyGen} para el nivel de seguridad HQC-128 ($n = 17\,669$, $k = 128$). Esta entidad actúa como un envoltorio de control y enrutamiento que controla una única instancia (\texttt{keccak\_sponge}), los módulos de muestreo (\texttt{sample\_vect} y \texttt{samplefxwtrej}) y las unidades aritméticas (\texttt{poly\_mul2} y \texttt{sparse\_xor}) sobre un banco compartido de memorias internas.
 
-\begin{table}[H]
-\centering
+\begingroup
 \footnotesize
-\caption{Puertos de entrada y salida de \texttt{hqc\_keygen}.}\label{tab:ports-keygen}
-\begin{tabular}{l c c >{\raggedright\arraybackslash}p{34em}}
+\setlength{\LTcapwidth}{\textwidth}
+\renewcommand{\arraystretch}{0.88}
+\begin{longtable}{l c c >{\raggedright\arraybackslash}p{34em}}
+\caption{Puertos de entrada y salida de \texttt{hqc\_keygen}.}\label{tab:ports-keygen} \\*
 \toprule
-Puerto & Sentido & Bits & Descripción \\
+Puerto & Sentido & Bits & Descripción \\*
 \midrule
+\endfirsthead
+
+\toprule
+Puerto & Sentido & Bits & Descripción \\*
+\midrule
+\endhead
+
+\midrule
+\endfoot
+
+\bottomrule
+\endlastfoot
+
 \texttt{clk} & \texttt{in} & 1 & Reloj principal del sistema (flanco de subida). \\
 \texttt{rst} & \texttt{in} & 1 & Reinicio síncrono activo en alto. \\
 \texttt{start} & \texttt{in} & 1 & Pulso de inicio de ejecución (válido cuando \texttt{ready}$=1$). \\
@@ -24,9 +38,8 @@ Puerto & Sentido & Bits & Descripción \\
 \texttt{out\_part} & \texttt{out} & 1 & Selecciona el bloque de salida: \texttt{'0'} para \texttt{ek} (281 palabras) y \texttt{'1'} para el resto de \texttt{dk} (10 palabras). \\
 \texttt{cycles} & \texttt{out} & 32 & Conteo de ciclos transcurridos desde \texttt{start} hasta completar el cálculo de $s$. \\
 \texttt{dbg\_state} & \texttt{out} & 4 & Codificación binaria del estado actual de la FSM maestra (\texttt{state}). \\
-\bottomrule
-\end{tabular}
-\end{table}
+\end{longtable}
+\endgroup
 
 \subsection{Arquitectura interna}
 \subsubsection{Datapath}
@@ -160,14 +173,28 @@ El controlador \texttt{fs} es un tercer registro de estado que se encarga exclus
 
 La Tabla~\ref{tab:fsm-keygen} resume los estados de la máquina de control maestra (\texttt{state}) del módulo \texttt{hqc\_keygen} y la Tabla~\ref{tab:phase-keygen} detalla el enrutamiento gobernado por \texttt{phase}, ademas de las operaciones ejecutadas en cada etapa y sus condiciones de transición al siguiente estado.
 
-\begin{table}[H]
-\centering
+\begingroup
 \footnotesize
-\caption{Estados de la FSM maestra de \texttt{hqc\_keygen}.}\label{tab:fsm-keygen}
-\begin{tabular}{l >{\raggedright\arraybackslash}p{22em} >{\raggedright\arraybackslash}p{20em}}
+\setlength{\LTcapwidth}{\textwidth}
+\renewcommand{\arraystretch}{0.88}
+\begin{longtable}{l >{\raggedright\arraybackslash}p{22em} >{\raggedright\arraybackslash}p{20em}}
+\caption{Estados de la FSM maestra de \texttt{hqc\_keygen}.}\label{tab:fsm-keygen} \\*
 \toprule
-Estado & Acción en el estado & Próximo estado \\
+Estado & Acción en el estado & Próximo estado \\*
 \midrule
+\endfirsthead
+
+\toprule
+Estado & Acción en el estado & Próximo estado \\*
+\midrule
+\endhead
+
+\midrule
+\endfoot
+
+\bottomrule
+\endlastfoot
+
 \texttt{S\_IDLE} & \texttt{ready}$\gets 1$; si \texttt{start}: $k,\mathit{cyc}\gets 0$; \texttt{running}$\gets 1$ & \texttt{S\_SEED} \\
 \texttt{S\_SEED} & \texttt{seed\_ready}$\gets 1$; si \texttt{seed\_valid}: $\texttt{seed\_kem\_r}[k]\gets\texttt{seed\_data}$, $k\gets k+1$ & \texttt{S\_LAUNCH} ($\mathit{step}\gets 1$) cuando $k=3$ \\
 \texttt{S\_LAUNCH} & \texttt{f\_go}$\gets 1$; configura comando, origen, dominio y fase según $\mathit{step}$ ($1\dots 4$) & \texttt{S\_STORE} ($\mathit{step}=1,2$), \texttt{S\_H} ($3$) o \texttt{S\_Y} ($4$) \\
@@ -179,9 +206,8 @@ Estado & Acción en el estado & Próximo estado \\
 \texttt{S\_O\_ADDR} & presenta la dirección de lectura $\mathit{ok}-4$ a \texttt{u\_hs} (latencia de 1 ciclo) & \texttt{S\_O\_SEND} \\
 \texttt{S\_O\_SEND} & \texttt{out\_valid}$\gets 1$; entrega palabras de \texttt{ek} ($\mathit{part}=0$) o \texttt{dk} ($\mathit{part}=1$) si \texttt{out\_ready}$=1$ & \texttt{S\_O\_ADDR} ($\mathit{part}\gets 1$ tras \texttt{OUT0\_LAST}); \texttt{S\_DONE} tras $\mathit{ok}=9$ \\
 \texttt{S\_DONE} & \texttt{done}$\gets 1$; \texttt{phase}$\gets\texttt{PH\_NONE}$ & \texttt{S\_IDLE} \\
-\bottomrule
-\end{tabular}
-\end{table}
+\end{longtable}
+\endgroup
 
 \begin{table}[H]
 \centering
@@ -268,14 +294,30 @@ La Figura~\ref{fig:fsm_hqc_keygen} ilustra la máquina de estados maestra (\text
 \section{ENCAPSULACIÓN \texttt{hqc\_encaps}}
 El módulo \texttt{hqc\_encaps} implementa el proceso de encapsulación de clave \textsc{HQC.KEM-Encaps}, al igual que \texttt{hqc\_keygen}, actúa como una unidad integradora con una única instancia \texttt{keccak\_sponge}, los módulos de muestreo \texttt{sample\_vect} y \texttt{samplefxwtmod}, la codificación concatenada \texttt{rs\_encoder} y \texttt{rm\_encoder} y las unidades aritméticas \texttt{poly\_mul2} en modo dual y \texttt{sparse\_xor}.
 
-\begin{table}[H]
-\centering
+\begingroup
 \footnotesize
-\caption{Puertos de entrada y salida de \texttt{hqc\_encaps}.}\label{tab:ports-encaps}
-\begin{tabular}{l c c l}
+\setlength{\LTpre}{2pt}
+\setlength{\LTpost}{4pt}
+\setlength{\LTcapwidth}{\textwidth}
+\renewcommand{\arraystretch}{0.88}
+\begin{longtable}{l c c >{\raggedright\arraybackslash}p{30em}}
+\caption{Puertos de entrada y salida de \texttt{hqc\_encaps}.}\label{tab:ports-encaps} \\*
 \toprule
-Puerto & Sentido & Bits & Descripción \\
+Puerto & Sentido & Bits & Descripción \\*
 \midrule
+\endfirsthead
+
+\toprule
+Puerto & Sentido & Bits & Descripción \\*
+\midrule
+\endhead
+
+\midrule
+\endfoot
+
+\bottomrule
+\endlastfoot
+
 \texttt{clk} & \texttt{in} & 1 & Reloj principal del sistema (flanco de subida). \\
 \texttt{rst} & \texttt{in} & 1 & Reinicio síncrono activo en alto. \\
 \texttt{start} & \texttt{in} & 1 & Pulso de inicio de ejecución (válido cuando \texttt{ready}$=1$). \\
@@ -293,9 +335,8 @@ Puerto & Sentido & Bits & Descripción \\
 \texttt{cycles\_core} & \texttt{out} & 32 & Ciclos efectivos de cómputo medidos desde el fin de la ingesta (\texttt{S\_KEY}). \\
 \texttt{err} & \texttt{out} & 1 & Indicador de error en la codificación Reed-Solomon (se limpia con \texttt{start}). \\
 \texttt{dbg\_state} & \texttt{out} & 4 & Codificación binaria del estado actual de la FSM maestra (\texttt{state}). \\
-\bottomrule
-\end{tabular}
-\end{table}
+\end{longtable}
+\endgroup
 
 \subsection{Arquitectura Interna}
 
@@ -433,16 +474,30 @@ La Figura~\ref{fig:jerarquia_hqc_encaps} ilustra la interconexión interna entre
 \end{figure}
 
 \subsubsection{Lógica de Control}
-El funcionamiento de \texttt{hqc\_encaps} se maneja mediante la máquina de estados maestra (\texttt{state}), el registro de estado \texttt{phase} tipo moore para ruteo y dos controladores autónomos \texttt{fs} y \texttt{rs\_fs} que controlan el sponge y los codificadores RS-RM respectivamente. La Tabla~\ref{tab:fsm-encaps} resume las transiciones de la FSM maestra y la Tabla~\ref{tab:phase-encaps} especifica el enrutamiento gobernado por \texttt{phase}.
+El funcionamiento de \texttt{hqc\_encaps} se maneja mediante la máquina de estados maestra (\texttt{state}), el registro de estado \texttt{phase} tipo moore para ruteo y dos controladores autónomos \texttt{fs} y \texttt{rs\_fs} que controlan el sponge y los codificadores RS-RM respectivamente. La Tabla~\ref{tab:fsm-encaps} resume las transiciones de la FSM maestra.
 
-\begin{table}[H]
-\centering
+\begingroup
 \footnotesize
-\caption{Estados de la FSM maestra en \texttt{hqc\_encaps}.}\label{tab:fsm-encaps}
-\begin{tabular}{l >{\raggedright\arraybackslash}p{22em} >{\raggedright\arraybackslash}p{20em}}
+\setlength{\LTcapwidth}{\textwidth}
+\renewcommand{\arraystretch}{0.88}
+\begin{longtable}{l >{\raggedright\arraybackslash}p{22em} >{\raggedright\arraybackslash}p{20em}}
+\caption{Estados de la FSM maestra en \texttt{hqc\_encaps}.}\label{tab:fsm-encaps} \\*
 \toprule
-Estado & Acción en el estado & Próximo estado \\
+Estado & Acción en el estado & Próximo estado \\*
 \midrule
+\endfirsthead
+
+\toprule
+Estado & Acción en el estado & Próximo estado \\*
+\midrule
+\endhead
+
+\midrule
+\endfoot
+
+\bottomrule
+\endlastfoot
+
 \texttt{S\_IDLE} & \texttt{ready}$\gets 1$; si \texttt{start}: $\mathit{key\_idx},\mathit{cyc}\gets 0$; \texttt{running}$\gets 1$ & \texttt{S\_KEY} \\
 \texttt{S\_KEY} & \texttt{key\_ready}$\gets 1$; ingesta 285 palabras en registros (\texttt{seed\_ek}, $m$, \texttt{salt}) y RAM \texttt{u\_s\_mem} ($s$) & \texttt{S\_LAUNCH} ($\mathit{step}\gets 1$, \texttt{rs\_go}$\gets 1$) en $\mathit{key\_idx}=284$ \\
 \texttt{S\_LAUNCH} & \texttt{f\_go}$\gets 1$; configura comando, origen, longitud y fase según $\mathit{step}$ ($1\dots 4$) & \texttt{S\_STORE} ($\mathit{step}=1,2$), \texttt{S\_H} ($3$) o \texttt{S\_SAMP} ($4$) \\
@@ -456,27 +511,8 @@ Estado & Acción en el estado & Próximo estado \\
 \texttt{S\_O\_ADDR} & presenta dirección $\mathit{ok}$ a las memorias \texttt{u\_u\_mem}, \texttt{u\_v\_mem} y \texttt{u\_cm\_mem} & \texttt{S\_O\_SEND} (1 ciclo) \\
 \texttt{S\_O\_SEND} & \texttt{out\_valid}$\gets 1$; entrega segmento según \texttt{OUT\_SEQ} ($v$ sale como $v_{\text{mem}}\oplus c_m$) & \texttt{S\_O\_ADDR} ($\mathit{ok}+1$ o $\mathit{part\_i}+1$); \texttt{S\_DONE} al final \\
 \texttt{S\_DONE} & \texttt{done}$\gets 1$; \texttt{phase}$\gets\texttt{PH\_NONE}$ & \texttt{S\_IDLE} \\
-\bottomrule
-\end{tabular}
-\end{table}
-
-\begin{table}[H]
-\centering
-\footnotesize
-\caption{Estados del registro de ruteo \texttt{phase} en \texttt{hqc\_encaps}.}\label{tab:phase-encaps}
-\begin{tabular}{l >{\raggedright\arraybackslash}p{22em} >{\raggedright\arraybackslash}p{20em}}
-\toprule
-Estado  & Enrutamiento & Asignación por \texttt{state} \\
-\midrule
-\texttt{PH\_NONE} & \texttt{sp\_out\_ready}$\gets 0$; aísla el XOF y cede la lectura de \texttt{u\_bank\_r2}, \texttt{u\_bank\_e} y \texttt{u\_bank\_r1} a \texttt{poly\_mul2} y \texttt{sparse\_xor} & \texttt{S\_IDLE}, \texttt{S\_DONE} o al terminar el muestreo de $r_1$ en \texttt{S\_SAMP} \\
-\texttt{PH\_STORE} & \texttt{sp\_out\_ready}$\gets 1$; conecta la salida de \texttt{keccak\_sponge} a los registros \texttt{tmp\_h\_r}, \texttt{ss\_r} y \texttt{theta\_r} & \texttt{S\_LAUNCH} ($\mathit{step}=1,2$) $\rightarrow$ \texttt{S\_STORE} \\
-\texttt{PH\_H} & Enlaza el canal \textit{valid/ready} de \texttt{keccak\_sponge} con \texttt{sample\_vect} para almacenar $h$ en \texttt{u\_h\_mem} & \texttt{S\_LAUNCH} ($\mathit{step}=3$) $\rightarrow$ \texttt{S\_H} \\
-\texttt{PH\_R2} & Conecta \texttt{keccak\_sponge} con \texttt{samplefxwtmod}; habilita \texttt{we\_r2} y lectura de limpieza en \texttt{u\_bank\_r2} & \texttt{S\_LAUNCH} ($\mathit{step}=4$) $\rightarrow$ \texttt{S\_SAMP} ($\mathit{samp\_n}=0$) \\
-\texttt{PH\_E} & Mantiene el flujo XOF hacia \texttt{samplefxwtmod}; habilita \texttt{we\_e} y lectura de limpieza en \texttt{u\_bank\_e} & \texttt{S\_SAMP} tras finalizar $r_2$ ($\mathit{samp\_n}=1$) \\
-\texttt{PH\_R1} & Mantiene el flujo XOF hacia \texttt{samplefxwtmod}; habilita \texttt{we\_r1} y lectura de limpieza en \texttt{u\_bank\_r1} & \texttt{S\_SAMP} tras finalizar $e$ ($\mathit{samp\_n}=2$) \\
-\bottomrule
-\end{tabular}
-\end{table}
+\end{longtable}
+\endgroup
 
 La Figura~\ref{fig:fsm_hqc_encaps} muestra el diagrama de estados de la máquina estados maestra (\texttt{state}) de \texttt{hqc\_encaps}.
 
@@ -552,22 +588,55 @@ La Figura~\ref{fig:fsm_hqc_encaps} muestra el diagrama de estados de la máquina
 }
 \caption{Diagrama de estados de la unidad de control de \texttt{hqc\_encaps}.}
 \label{fig:fsm_hqc_encaps}
-
 \end{figure}
 
-\section{DESENCAPSULACIÓN (\texttt{hqc\_decaps})}
-Finalmente, el módulo \texttt{hqc\_decaps} ejecuta el algoritmo de desencapsulación implícita \textsc{HQC.KEM-Decaps} para HQC-128. La el diseño se basa en la separación de responsabilidades que propone la especificación, un núcleo PKE y una capa KEM. En hardware, cada nivel administra su propio \texttt{keccak\_sponge}, la capa KEM se encarga delmuestreo de $y$, la multiplicación polinomial y la decodificación concatenada para recuperar el mensaje candidato $m'$ y la capa PKE, delegada al submódulo \texttt{hqc\_encrypt}, cuya arquitectura interna replica la ruta de cifrado de \texttt{hqc\_encaps} y se integra aquí como unidad funcional de re-cifrado para la transformada de Fujisaki-Okamoto.
-
-Desde su interfaz externa (Tabla~\ref{tab:ports-decaps}), el módulo recibe simultáneamente la clave de desencapsulación \texttt{dk} (291 palabras de 64~bits) y el texto cifrado $\texttt{ct} = (u, v, \texttt{salt})$ (555 palabras de 64~bits) mediante protocolos \textit{handshake} independientes. Compara palabra a palabra la salida $(u', v')$ de \texttt{hqc\_encrypt} contra el $\texttt{ct}$ recibido y una vez verificada la integridad del texto cifrado, entrega en cuatro palabras el secreto compartido válido \texttt{kk'} o el secreto de rechazo pseudoaleatorio \texttt{k\_rej}.
+Adicionalmente, en la Tabla~\ref{tab:phase-encaps} se presentan los estados del registro de estado auxiliar para ruteo interno \texttt{phase}.
 
 \begin{table}[H]
 \centering
 \footnotesize
-\caption{Puertos de entrada y salida de \texttt{hqc\_decaps}.}\label{tab:ports-decaps}
-\begin{tabular}{l c c l}
+\caption{Estados del registro de ruteo \texttt{phase} en \texttt{hqc\_encaps}.}\label{tab:phase-encaps}
+\begin{tabular}{l >{\raggedright\arraybackslash}p{22em} >{\raggedright\arraybackslash}p{20em}}
 \toprule
-Puerto & Sentido & Bits & Descripción \\
+Estado  & Enrutamiento & Asignación por \texttt{state} \\
 \midrule
+\texttt{PH\_NONE} & \texttt{sp\_out\_ready}$\gets 0$; aísla el XOF y cede la lectura de \texttt{u\_bank\_r2}, \texttt{u\_bank\_e} y \texttt{u\_bank\_r1} a \texttt{poly\_mul2} y \texttt{sparse\_xor} & \texttt{S\_IDLE}, \texttt{S\_DONE} o al terminar el muestreo de $r_1$ en \texttt{S\_SAMP} \\
+\texttt{PH\_STORE} & \texttt{sp\_out\_ready}$\gets 1$; conecta la salida de \texttt{keccak\_sponge} a los registros \texttt{tmp\_h\_r}, \texttt{ss\_r} y \texttt{theta\_r} & \texttt{S\_LAUNCH} ($\mathit{step}=1,2$) $\rightarrow$ \texttt{S\_STORE} \\
+\texttt{PH\_H} & Enlaza el canal \textit{valid/ready} de \texttt{keccak\_sponge} con \texttt{sample\_vect} para almacenar $h$ en \texttt{u\_h\_mem} & \texttt{S\_LAUNCH} ($\mathit{step}=3$) $\rightarrow$ \texttt{S\_H} \\
+\texttt{PH\_R2} & Conecta \texttt{keccak\_sponge} con \texttt{samplefxwtmod}; habilita \texttt{we\_r2} y lectura de limpieza en \texttt{u\_bank\_r2} & \texttt{S\_LAUNCH} ($\mathit{step}=4$) $\rightarrow$ \texttt{S\_SAMP} ($\mathit{samp\_n}=0$) \\
+\texttt{PH\_E} & Mantiene el flujo XOF hacia \texttt{samplefxwtmod}; habilita \texttt{we\_e} y lectura de limpieza en \texttt{u\_bank\_e} & \texttt{S\_SAMP} tras finalizar $r_2$ ($\mathit{samp\_n}=1$) \\
+\texttt{PH\_R1} & Mantiene el flujo XOF hacia \texttt{samplefxwtmod}; habilita \texttt{we\_r1} y lectura de limpieza en \texttt{u\_bank\_r1} & \texttt{S\_SAMP} tras finalizar $e$ ($\mathit{samp\_n}=2$) \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{DESENCAPSULACIÓN \texttt{hqc\_decaps}}
+Finalmente, el módulo \texttt{hqc\_decaps} ejecuta el algoritmo de desencapsulación implícita \textsc{HQC.KEM-Decaps} para HQC-128. La el diseño se basa en la separación de responsabilidades que propone la especificación, un núcleo PKE y una capa KEM. En hardware, cada nivel administra su propio \texttt{keccak\_sponge}, la capa KEM se encarga delmuestreo de $y$, la multiplicación polinomial y la decodificación concatenada para recuperar el mensaje candidato $m'$ y la capa PKE, delegada al submódulo \texttt{hqc\_encrypt}, cuya arquitectura interna replica la ruta de cifrado de \texttt{hqc\_encaps} y se integra aquí como unidad funcional de re-cifrado para la transformada de Fujisaki-Okamoto.
+
+Desde su interfaz externa (Tabla~\ref{tab:ports-decaps}), el módulo recibe simultáneamente la clave de desencapsulación \texttt{dk} (291 palabras de 64~bits) y el texto cifrado $\texttt{ct} = (u, v, \texttt{salt})$ (555 palabras de 64~bits) mediante protocolos \textit{handshake} independientes. Compara palabra a palabra la salida $(u', v')$ de \texttt{hqc\_encrypt} contra el $\texttt{ct}$ recibido y una vez verificada la integridad del texto cifrado, entrega en cuatro palabras el secreto compartido válido \texttt{kk'} o el secreto de rechazo pseudoaleatorio \texttt{k\_rej}.
+
+\begingroup
+\footnotesize
+\setlength{\LTcapwidth}{\textwidth}
+\renewcommand{\arraystretch}{0.88}
+\begin{longtable}{l c c >{\raggedright\arraybackslash}p{34em}}
+\caption{Puertos de entrada y salida de \texttt{hqc\_decaps}.}\label{tab:ports-decaps} \\*
+\toprule
+Puerto & Sentido & Bits & Descripción \\*
+\midrule
+\endfirsthead
+
+\toprule
+Puerto & Sentido & Bits & Descripción \\*
+\midrule
+\endhead
+
+\midrule
+\endfoot
+
+\bottomrule
+\endlastfoot
+
 \texttt{clk} & \texttt{in} & 1 & Reloj principal del sistema (flanco de subida). \\
 \texttt{rst} & \texttt{in} & 1 & Reinicio síncrono activo en alto. \\
 \texttt{start} & \texttt{in} & 1 & Pulso de inicio de ejecución (válido cuando \texttt{ready}$=1$). \\
@@ -588,9 +657,8 @@ Puerto & Sentido & Bits & Descripción \\
 \texttt{cycles} & \texttt{out} & 32 & Conteo total de ciclos desde \texttt{start} hasta tener \texttt{ss} listo. \\
 \texttt{cycles\_core} & \texttt{out} & 32 & Ciclos efectivos de cómputo medidos desde el fin de \texttt{ST\_INGEST}. \\
 \texttt{dbg\_state} & \texttt{out} & 4 & Codificación binaria del estado actual de la FSM maestra (\texttt{main\_state}). \\
-\bottomrule
-\end{tabular}
-\end{table}
+\end{longtable}
+\endgroup
 
 \subsection{Arquitectura Interna}
 \subsubsection{Datapath}
@@ -744,14 +812,28 @@ En \texttt{hqc\_decaps}, la máquina de estados maestra (\texttt{main\_state}) c
 
 La Tabla~\ref{tab:fsm-decaps} detalla los estados y transiciones de \texttt{main\_state}.
 
-\begin{table}[H]
-\centering
+\begingroup
 \footnotesize
-\caption{Estados de la FSM maestra \texttt{main\_state} en \texttt{hqc\_decaps}.}\label{tab:fsm-decaps}
-\begin{tabular}{l >{\raggedright\arraybackslash}p{19em} >{\raggedright\arraybackslash}p{16em}}
+\setlength{\LTcapwidth}{\textwidth}
+\renewcommand{\arraystretch}{0.88}
+\begin{longtable}{l >{\raggedright\arraybackslash}p{19em} >{\raggedright\arraybackslash}p{16em}}
+\caption{Estados de la FSM maestra \texttt{main\_state} en \texttt{hqc\_decaps}.}\label{tab:fsm-decaps} \\*
 \toprule
-Estado & Acción y enrutamiento activo & Próximo estado \\
+Estado & Acción y enrutamiento activo & Próximo estado \\*
 \midrule
+\endfirsthead
+
+\toprule
+Estado & Acción y enrutamiento activo & Próximo estado \\*
+\midrule
+\endhead
+
+\midrule
+\endfoot
+
+\bottomrule
+\endlastfoot
+
 \texttt{ST\_IDLE} & \texttt{ready}$\gets 1$ (si \texttt{encrypt\_ready}$=1$); si \texttt{start}: \texttt{encrypt\_start}$\gets 1$, reinicia contadores y prepara comando SHA3-256 & \texttt{ST\_INGEST} \\
 \texttt{ST\_INGEST} & \texttt{dk\_ready}, \texttt{ct\_ready}$\gets 1$; bifurca \texttt{ek} hacia \texttt{u\_kem\_sponge} y \texttt{u\_encrypt}; guarda \texttt{seed\_dk}, $\sigma$, \texttt{salt} y escribe $u,v$ en RAM; captura \texttt{tmp\_h} & \texttt{ST\_SAMPLE\_Y} cuando $\mathit{dk}=291 \land \mathit{ct}=555 \land \mathit{cap}=4$ \\
 \texttt{ST\_SAMPLE\_Y} & \texttt{reg\_feed\_fsm} envía $\texttt{seed\_dk}\,\|\,\texttt{0x01}$; \texttt{samplefxwtrej} extrae las 66 posiciones de $y$; emite \texttt{kem\_sponge\_abort} al concluir & \texttt{ST\_START\_POLY\_MUL} si \texttt{y\_sampler\_done}$=1$ \\
@@ -763,9 +845,8 @@ Estado & Acción y enrutamiento activo & Próximo estado \\
 \texttt{ST\_RE\_ENCRYPT} & en paralelo: \texttt{k\_reject\_feed\_fsm} alimenta \texttt{u\_kem\_sponge} para obtener \texttt{k\_rej} y \texttt{compare\_fsm} verifica $(u',v')$ contra las RAM de \texttt{ct} & \texttt{ST\_OUTPUT\_SS} cuando \texttt{u\_encrypt} y \texttt{k\_rej} terminan \\
 \texttt{ST\_OUTPUT\_SS} & \texttt{out\_valid}$\gets 1$; entrega 4 palabras de \texttt{kk'} (\texttt{reenc\_match}$=1$) o \texttt{k\_rej} ($0$) según \texttt{out\_ready} & \texttt{ST\_DONE} tras entregar la palabra~3 \\
 \texttt{ST\_DONE} & \texttt{done}$\gets 1$ (pulso de un ciclo) & \texttt{ST\_IDLE} \\
-\bottomrule
-\end{tabular}
-\end{table}
+\end{longtable}
+\endgroup
 
 La Figura~\ref{fig:fsm_hqc_decaps} muestra el diagrama de estados de la máquina de estados maestra (\texttt{main\_state}) en \texttt{hqc\_decaps}.
 

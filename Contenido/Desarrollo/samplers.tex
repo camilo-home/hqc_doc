@@ -4,7 +4,7 @@ Esta sección describe la implementación en VHDL de los muestreadores de vector
 \begin{table}[H]
 \centering
 \footnotesize
-\caption{Módulos descritos en este capítulo.}\label{tab:modulos}
+\caption{Módulos descritos en esta sección.}\label{tab:modulos}
 \begin{tabularx}{\linewidth}{@{}l >{\raggedright\arraybackslash}X >{\raggedright\arraybackslash}X@{}}
 \toprule
 Entidad & Función & Interfaz principal \\
@@ -40,7 +40,7 @@ Módulo & Bytes útiles & Palabras de 64 b & Relleno & Variabilidad \\
 
 \paragraph{Interfaz de ingesta homogenea}Con el propósito de estandarizar el acoplamiento con el generador pseudoaleatorio, los tres muestreadores implementan exactamente la misma interfaz de entrada desde el bloque XOF, lo que permite conectarlos a una única instancia compartida de SHAKE256 mediante un esquema uniforme de control y multiplexación sin requerir lógica de adaptación adicional.
 
-\begin{table}[htbp]
+\begin{table}[H]
 \centering
 \footnotesize
 \caption{Señales de la interfaz con el XOF, vistas desde el muestreador.}\label{tab:if-xof}
@@ -188,7 +188,7 @@ En el último ciclo de muestreo, la palabra de 64~bits entregada por el flujo de
 
 \begin{figure}[H]
 \centering
-\resizebox{0.9\textwidth}{!}{%
+\resizebox{0.85\textwidth}{!}{%
 \begin{tikzpicture}[
     >=Stealth,
     font=\footnotesize,
@@ -322,7 +322,7 @@ los candidatos 2 y 5 cruzan la frontera entre palabras consecutivas como se mues
 
 \begin{figure}[H]
 \centering
-\resizebox{\textwidth}{!}{%
+\resizebox{0.9\textwidth}{!}{%
 \begin{tikzpicture}[
     >=Stealth,
     font=\footnotesize,
@@ -387,7 +387,7 @@ La Figura~\ref{fig:jerarquia_samplefxwtrej} ilustra la arquitectura interna e in
 
 \begin{figure}[H]
 \centering
-\resizebox{0.9\textwidth}{!}{%
+\resizebox{0.8\textwidth}{!}{%
 \begin{tikzpicture}[
     >=Stealth,
     font=\footnotesize,
@@ -474,8 +474,6 @@ La Figura~\ref{fig:jerarquia_samplefxwtrej} ilustra la arquitectura interna e in
 }
 \caption{Jerarquía interna e interfaz externa de \texttt{samplefxwtrej}}
 \label{fig:jerarquia_samplefxwtrej}
-\vspace{4pt}
-\raggedright\footnotesize Fuente: Elaboración propia.
 \end{figure}
 
 \paragraph{Maquina de estados}
@@ -506,11 +504,11 @@ Estado & Acción en el estado & Próximo estado \\
 \end{tabular}
 \end{table}
 
-De forma complementaria, la Figura~\ref{fig:fsm_samplefxwtrej} muestra el diagrama de estados, destacando los lazos de captura, las rutas de rechazo o colisión hacia \texttt{S\_NEXT} y la fase final de drenaje y limpieza. Se omiten los lazos de espera sin avance y las actualizaciones internas de \textit{buf}, ya que el \textit{gearbox} no tiene efecto sobre la lógica de captura de posiciones, ademas de contadores y escritura en memoria ya que \texttt{cl\_v} = 1 durante \texttt{CLEAN}.
+De forma complementaria, la Figura~\ref{fig:fsm_samplefxwtrej} muestra el diagrama de estados. Se omiten los lazos de espera sin avance y las actualizaciones internas de \textit{buf}, ya que el \textit{gearbox} no tiene efecto sobre la lógica de captura de posiciones.
 
 \begin{figure}[H]
 \centering
-\resizebox{0.8\textwidth}{!}{%
+\resizebox{0.75\textwidth}{!}{%
 \begin{tikzpicture}[
     ->,
     >=Stealth,
@@ -572,8 +570,6 @@ De forma complementaria, la Figura~\ref{fig:fsm_samplefxwtrej} muestra el diagra
 }
 \caption{Diagrama de estados de la unidad de control de \texttt{samplefxwtrej}.}
 \label{fig:fsm_samplefxwtrej}
-\vspace{4pt}
-\raggedright\footnotesize Fuente: Elaboración propia.
 \end{figure}
 
 \paragraph{Reducción de Barrett}
@@ -674,23 +670,21 @@ El registro \texttt{word} guarda una palabra y se consume en dos mitades en \tex
 \centering
 \footnotesize
 \caption{Significado de las señales del \emph{gearbox}.}\label{tab:gb-mod}
-\begin{tabular}{l >{\raggedright\arraybackslash}p{35em}}
+\begin{tabular}{l >{\raggedright\arraybackslash}p{38em}}
 \toprule
 Señal & Condición \\
 \midrule
 \texttt{consume} & hay palabra válida y todavía faltan enteros por emitir \\
-\texttt{will\_free} & este ciclo se emite la \'ultima mitad de la palabra: la mitad alta, o el \'ultimo entero ($\mathit{idx}=WT-1$, que es la mitad baja de la palabra 37) \\
+\texttt{will\_free} & este ciclo se emite la \'ultima mitad de la palabra: la mitad alta, o el \'ultimo entero \\
 \texttt{ready\_i} & se puede aceptar una palabra: el registro est\'a vac\'io o se vaciar\'a en este mismo ciclo \\
 \bottomrule
 \end{tabular}
 \end{table}
-Con \texttt{will\_free} en \texttt{ready\_i}, la palabra siguiente entra en el mismo flanco en que sale la anterior, lo que sostiene \emph{un entero de 32 bits por ciclo}.
-
-La Figura~\ref{fig:gearbox-periodo-mod} ilustra esta correspondencia directa entre palabras de entrada y candidatos extraídos, donde el período de alineación se reduce a una única palabra de 64~bits ($\mathrm{mcm}(4,8) = 8$~bytes) sin cruces de frontera.
+Con \texttt{will\_free} en \texttt{ready\_i}, la palabra siguiente entra en el mismo flanco en que sale la anterior, lo que sostiene \emph{un entero de 32 bits por ciclo}, la Figura~\ref{fig:gearbox-periodo-mod} ilustra esta correspondencia directa entre palabras de entrada y candidatos extraídos, donde el período de alineación se reduce a una única palabra de 64~bits ($\mathrm{mcm}(4,8) = 8$~bytes) sin cruces de frontera.
 
 \begin{figure}[H]
 \centering
-\resizebox{\textwidth}{!}{%
+\resizebox{0.9\textwidth}{!}{%
 \begin{tikzpicture}[
     >=Stealth,
     font=\footnotesize,

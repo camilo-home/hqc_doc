@@ -172,7 +172,7 @@ La Figura~\ref{fig:fsm_polymul2} ilustra el diagrama de estados de la unidad de 
 
 \begin{figure}[H]
 \centering
-\resizebox{0.8\textwidth}{!}{%
+\resizebox{0.7\textwidth}{!}{%
 \begin{tikzpicture}[
     ->,
     >=Stealth,
@@ -208,16 +208,16 @@ La Figura~\ref{fig:fsm_polymul2} ilustra el diagrama de estados de la unidad de 
 \end{figure}
 
 \paragraph{Fase 1: Desplazamiento de palabras con funnel shifter de 128 bits}
-Durante el estado \texttt{S\_ACC}, el multiplicador \texttt{poly\_mul2} acumula el producto parcial $u(X)\cdot X^i$ para cada posición $i \in \mathrm{Supp}(v)$, a ritmo de una palabra de $64$~bits por ciclo. Dado que el desplazamiento $i$ puede alcanzar hasta $N-1 = 17668$, la arquitectura lo descompone en dos niveles: un desplazamiento con offset a nivel de palabra $\mathit{off}$ (grueso) y otro con offset a nivel de bit dentro de dicha palabra $b$ (fino).
-
-\begin{equation}
+Durante el estado \texttt{S\_ACC}, el multiplicador \texttt{poly\_mul2} acumula el producto parcial $u(X)\cdot X^i$ para cada posición $i \in \mathrm{Supp}(v)$, a ritmo de una palabra de $64$~bits por ciclo. Dado que el desplazamiento $i$ puede alcanzar hasta $N-1 = 17668$, la arquitectura lo descompone en dos niveles: un desplazamiento con offset a nivel de palabra $\mathit{off}$ (grueso) y otro con offset a nivel de bit dentro de dicha palabra $b$ (fino):
+\[
     i = 64\cdot\mathit{off} + b, \qquad \mathit{off} = \lfloor i/64 \rfloor = \mathit{pos}[14{:}6], \quad b = i \text{ mod } 64 = \mathit{pos}[5{:}0].
-\end{equation}\label{offsets}
+\]
 
-Como se presenta en la ecuación~\ref{offsets}, obtener ambos offsets en hardware equivale a tomar los 6 bits mas bajos de $\mathit{pos}$ (64 valores decimales) y los 9 bits mas altos de $\mathit{pos}$ (512 valores decimales) que indica la dirección de la palabra en memoria. Este enfoque permite controlar el desborde cuando los desplazamientos no son múltiplos de 64 mediante un \textit{funnel shifter} que captura la ventana de datos que debe almacenar en la memoria acumuladora. La Figura~\ref{fig:desp_grueso_fino} ilustra como se realizan los dos desplazamientos para cada una de las $WORDS+1=278$ palabras de la memoria que contiene el vector denso.
+Obtener ambos offsets en hardware equivale a tomar los 6 bits mas bajos de $\mathit{pos}$ (64 valores decimales) y los 9 bits mas altos de $\mathit{pos}$ (512 valores decimales) que indica la dirección de la palabra en memoria. Este enfoque permite controlar el desborde cuando los desplazamientos no son múltiplos de 64 mediante un \textit{funnel shifter} que captura la ventana de datos que debe almacenar en la memoria acumuladora. La Figura~\ref{fig:desp_grueso_fino} ilustra como se realizan los dos desplazamientos para cada una de las $WORDS+1=278$ palabras de la memoria que contiene el vector denso.
 
 \begin{figure}[H]
 \centering
+\resizebox{0.8\textwidth}{!}{%
 \begin{tikzpicture}[
     >=Stealth,
     font=\footnotesize,
@@ -270,6 +270,7 @@ Como se presenta en la ecuación~\ref{offsets}, obtener ambos offsets en hardwar
 
     \node[anchor=west, align=left] at (8, 1.42) {2. Desplazamiento grueso ($\mathit{off}$)\\\scriptsize direccionamiento en memoria};
 \end{tikzpicture}
+}
 \caption{Descomposición del desplazamiento mediante direccionamiento de memoria y alineación de bits.}
 \label{fig:desp_grueso_fino}
 \end{figure}

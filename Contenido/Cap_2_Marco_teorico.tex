@@ -180,6 +180,13 @@ La permutación interna $\text{Keccak-}f[1600]$, utilizada en las funciones resu
   \label{eq:cinco_funciones}
 \end{equation}
 
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.6\linewidth]{Figuras/keccak_functions.png}
+  \caption{Flujo de las cinco funciones de Keccak durante una ronda.}
+  \label{fig:keccak_functions}
+\end{figure}
+
 \begin{itemize}
     \item Paso $\theta$ (\textit{Theta} -- difusión lineal entre columnas): Calcula la paridad de cada columna de $5\text{ bits}$ a lo largo del eje $y$ mediante $C[x, z] = \bigoplus_{y=0}^{4} A[x, y, z]$ y combina las paridades adyacentes en $D[x, z] = C[x-1, z] \oplus C[x+1, z-1]$. Posteriormente actualiza cada bit del estado como $A'[x, y, z] = A[x, y, z] \oplus D[x, z]$, garantizando una rápida difusión lineal entre columnas vecinas.
     \item Paso $\rho$ (\textit{Rho} -- dispersión rotacional \textit{intra-lane}): Aplica una rotación cíclica de bits a lo largo del eje $z$ dentro de cada palabra de $64\text{ bits}$ según un desplazamiento fijo $r(x, y)$ determinado por su posición en el plano, definido como $A'[x, y, z] = A[x, y, (z - r(x, y)) \text{ mod } 64]$, con $r(0,0) = 0$. Su propósito es dispersar los bits dentro de cada \textit{lane} para evitar alineaciones entre rondas.
@@ -187,13 +194,6 @@ La permutación interna $\text{Keccak-}f[1600]$, utilizada en las funciones resu
     \item Paso $\chi$ (\textit{Chi} -- sustitución no lineal): Constituye la única transformación no lineal de Keccak y opera de manera independiente sobre cada fila de $5\text{ bits}$ a lo largo del eje $x$ mediante la expresión $A'[x, y, z] = A[x, y, z] \oplus (\neg A[x+1, y, z] \land A[x+2, y, z])$.
     \item Paso $\iota$ (\textit{Iota} -- ruptura de simetría): Realiza una operación XOR bit a bit entre una constante dependiente del índice de ronda $i_r$ y únicamente la palabra situada en el origen $(x, y) = (0, 0)$, es decir, $A'[0, 0, z] = A[0, 0, z] \oplus RC[i_r][z]$. De este modo se elimina la simetría traslacional en el plano $5 \times 5$ y se asegura que cada ronda aplique una transformación distinta.
 \end{itemize}
-
-\begin{figure}[H]
-  \centering
-  \includegraphics[width=0.6\linewidth]{Figuras/keccak_functions.png}
-  \caption{Flujo de las cinco funciones de Keccak durante una ronda.}
-  \label{fig:keccak_functions}
-\end{figure}
 
 Todas las funciones de la permutación solo usa XOR, AND, NOT y rotaciones, lo que la hace muy eficiente para hardware y fácil de proteger frente a ataques por canal lateral.
 
@@ -207,14 +207,8 @@ La familia SHA-3 se fundamenta en la construcción $\text{SPONGE}[f, \text{pad},
 
 Antes de procesar el mensaje $M$, se concatena un sufijo de separación de dominio que corresponde a \texttt{01} para SHA-3 o \texttt{1111} para SHAKE como se menciono en la Tabla \ref{tab:modos_sha3}, seguido del relleno multi-tasa $\text{pad}10^*1$,\label{multi-tasa} dividiendo el resultado en bloques $P_i$ de $r$ bits. La función opera en dos fases:
 
-\begin{enumerate}
-    \item \textbf{Absorción (\emph{Absorbing}):} Cada bloque $P_i$ se combina mediante XOR con los primeros $r$ bits del estado y se aplica la permutación $f$:
-    \[
-        S \leftarrow f\big(S \oplus (P_i \parallel 0^c)\big).
-    \]
-    \item \textbf{Exprimido (\emph{Squeezing}):} Se extraen los primeros $r$ bits del estado como salida. En el caso de SHAKE, cuando $d$ (longitud deseada de la salida) $> r$, se aplica iterativamente $S \leftarrow f(S)$ concatenando cada salida hasta truncar el flujo de salida $Z$ a $d$ bits.
-\end{enumerate}
 La construcción esponja se ilustra en la Figura \ref{fig:sponge} a continuación, tomada de \cite{sponge_functions}.
+
 \begin{figure}[H]
   \centering
   \includegraphics[width=0.7\linewidth]{Figuras/sponge.png}
@@ -222,14 +216,13 @@ La construcción esponja se ilustra en la Figura \ref{fig:sponge} a continuació
   \label{fig:sponge}
 \end{figure}
 
-\subsection{Rol dentro de HQC}
-En HQC, toda la capa de criptografía simétrica auxiliar se unifica exclusivamente sobre el estándar NIST FIPS 202 (\texttt{SHA3-256}, \texttt{SHA3-512} y \texttt{SHAKE256}) \cite{NIST_FIPS_202,HQC}. Esta decisión de diseño permite reutilizar un único núcleo de permutación $\text{KECCAK-}p[1600, 24]$ en todas las etapas del criptosistema, reduciendo la inferencia de memoria y el consumo de área en hardware. Dentro del protocolo, estas primitivas cumplen tres funciones esenciales:
-
-\begin{itemize}
-    \item \textbf{Muestreo determinista y expansión (SHAKE256):} Opera como función de salida extensible (XOF) para expandir semillas cortas hacia flujos pseudoaleatorios que construyen el vector público $h$ y muestrean de forma determinista los vectores dispersos de peso de Hamming fijo ($x, y, r_1, r_2, e$).
-    \item \textbf{Derivación de subsemillas y aleatoriedad (SHA3-512):} Divide la semilla privada maestra durante la generación de claves (función $\mathcal{I}$) y deriva la aleatoriedad determinista $\theta$ requerida en el cifrado y re-cifrado (función $\mathcal{G}$).
-    \item \textbf{Integridad y seguridad IND-CCA2 (SHA3-256):} Vincula la clave pública mediante su resumen criptográfico (función $\mathcal{H}$) y deriva tanto la clave compartida $K$ como la clave de rechazo implícito ante textos cifrados inválidos (función $\mathcal{J}$), sustentando la transformada de Fujisaki-Okamoto ($\text{FO}^{\not\perp}$).
-\end{itemize}
+\begin{enumerate}
+    \item \textbf{Absorción (\emph{Absorbing}):} Cada bloque $P_i$ se combina mediante XOR con los primeros $r$ bits del estado y se aplica la permutación $f$:
+    \[
+        S \leftarrow f\big(S \oplus (P_i \parallel 0^c)\big).
+    \]
+    \item \textbf{Exprimido (\emph{Squeezing}):} Se extraen los primeros $r$ bits del estado como salida. En el caso de SHAKE, cuando $d$ (longitud deseada de la salida) $> r$, se aplica iterativamente $S \leftarrow f(S)$ concatenando cada salida hasta truncar el flujo de salida $Z$ a $d$ bits.
+\end{enumerate}
 
 \subsection{Separación de dominios en HQC}
 Para garantizar que las distintas llamadas a las primitivas simétricas de HQC actúen como oráculos aleatorios independientes sin riesgo de colisiones cruzadas, la especificación anexa un byte separador de dominio al final de cada entrada antes de aplicar el sufijo y relleno de FIPS 202 \cite{HQC}, completándose la capa simétrica con las funciones hash resumidas en la Tabla \ref{tab:hqc_domains}.
@@ -418,7 +411,7 @@ En consecuencia, superponer bit a bit mediante \textsc{xor} la parte alta sobre 
 
 \begin{figure}[H]
 \centering
-\resizebox{0.5\textwidth}{!}{%
+\resizebox{0.45\textwidth}{!}{%
 \begin{tikzpicture}[
     >=Stealth,
     font=\footnotesize,

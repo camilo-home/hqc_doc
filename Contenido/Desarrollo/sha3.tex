@@ -60,7 +60,7 @@ El paquete \texttt{keccak\_sponge\_pkg} define los códigos de modo y la palabra
 
 \begin{table}[ht]
 \centering
-\small
+\footnotesize
 \caption{Formato de la palabra de comando}
 \label{tab:cmd}
 \begin{tabular}{lll}
@@ -107,7 +107,7 @@ La Figura~\ref{fig:jerarquia_keccak_sponge} muestra la organización jerárquica
 
 \begin{figure}[H]
 \centering
-\resizebox{0.9\textwidth}{!}{%
+\resizebox{0.85\textwidth}{!}{%
 \begin{tikzpicture}[
     >=Stealth,
     font=\footnotesize,
@@ -197,36 +197,45 @@ La Figura~\ref{fig:jerarquia_keccak_sponge} muestra la organización jerárquica
 }
 \caption{Jerarquía interna e interfaz externa de \texttt{keccak\_sponge}}
 \label{fig:jerarquia_keccak_sponge}
-\vspace{4pt}
-\raggedright\footnotesize Fuente: Elaboración propia.
 \end{figure}
 
-\subsubsection{Maquina de estados}
+\subsubsection{Lógica de control}
 La FSM tiene siete estados y esta compuesta de un registro de estado maestro y un registro de estado auxiliar para retorno \texttt{ret\_state}, que guarda a qué estado volver tras una permutación, esto evita duplicar los estados de control cada vez que se requiere ejecutar Keccak-$f[1600]$.
 
 Antes de invocar una permutación, el estado origen guarda en el registro \texttt{ret\_state} a dónde debe continuar el flujo una vez finalizado el cómputo, el flujo de instrucciones entre el registro de estado maestro y el registro de estado auxiliar se resume en la Tabla \ref{tab:fsm_keccak} a continuación.
 
-\begin{table}[H]
-\centering
+\begingroup
 \footnotesize
-\caption{Estados, acciones y transiciones de la FSM de \texttt{keccak\_sponge}}
-\label{tab:fsm_keccak}
-\begin{tabularx}{\textwidth}{l >{\raggedright\arraybackslash}X >{\raggedright\arraybackslash}X}
+\setlength{\LTpost}{4pt}
+\setlength{\LTcapwidth}{\textwidth}
+\begin{longtable}{l >{\raggedright\arraybackslash}p{19em} >{\raggedright\arraybackslash}p{24em}}
+\caption{Estados, acciones y transiciones de la FSM de \texttt{keccak\_sponge}.}\label{tab:fsm_keccak} \\*
 \toprule
-\textbf{Estado} & \textbf{Acción en el estado} & \textbf{Próximo estado} \\
+Estado & Acción en el estado & Próximo estado \\*
 \midrule
-\texttt{S\_CMD}     & \texttt{in\_ready=1}; con \texttt{in\_valid}: \texttt{clear}, carga de modo, longitudes y configuración. & \texttt{msg\_len=0} $\to$ \texttt{S\_PAD1}; si no $\to$ \texttt{S\_ABSORB}. \\
-\texttt{S\_ABSORB}  & \texttt{in\_ready=1}; con \texttt{in\_valid}: XOR de la palabra (enmascarada si es parcial) en el carril \texttt{lane\_idx}. & Palabra completa y bloque lleno $\to$ \texttt{S\_PSTART} (\texttt{ret=S\_ABSORB}, o \texttt{S\_PAD1} si \texttt{bytes\_left=8}); última palabra completa sin llenar bloque o palabra parcial $\to$ \texttt{S\_PAD1}. \\
-\texttt{S\_PAD1}    & XOR del byte de sufijo ($\texttt{suffix} \ll 8\cdot\texttt{pad\_off}$) en \texttt{pad\_lane} (byte \texttt{pad\_off}). & $\to$ \texttt{S\_PAD2}. \\
-\texttt{S\_PAD2}    & XOR de \texttt{0x80} en el byte 7 del carril \texttt{rate\_lanes-1}. & \texttt{out\_left=0} $\to$ \texttt{S\_CMD}; si no $\to$ \texttt{S\_PSTART} (\texttt{ret=S\_SQUEEZE}). \\
-\texttt{S\_PSTART}  & \texttt{c\_start=1} (\texttt{start=1} al núcleo) durante 1 ciclo. & $\to$ \texttt{S\_PWAIT}. \\
-\texttt{S\_PWAIT}   & Espera \texttt{c\_done}. & Con \texttt{c\_done} $\to$ \texttt{ret\_state}. \\
-\texttt{S\_SQUEEZE} & \texttt{out\_valid=1}, entrega el carril \texttt{lane\_idx}; con \texttt{out\_ready}, resta 8 a \texttt{out\_left}. & Con \texttt{out\_ready}: última palabra $\to$ \texttt{S\_CMD}; rate agotado $\to$ \texttt{S\_PSTART} (\texttt{ret=S\_SQUEEZE}). \\
+\endfirsthead
+
+\toprule
+Estado & Acción en el estado & Próximo estado \\*
+\midrule
+\endhead
+
+\midrule
+\endfoot
+
 \bottomrule
-\end{tabularx}
-\vspace{4pt}
-\raggedright\footnotesize Nota: Con \texttt{abort='1'} cualquier estado vuelve a \texttt{S\_CMD}; en \texttt{S\_PSTART} y \texttt{S\_PWAIT} se espera antes a \texttt{c\_done} porque el núcleo no puede interrumpirse a mitad de rondas (como máximo unos 26 ciclos).
-\end{table}
+\multicolumn{3}{@{}p{\dimexpr 6.5em + 35em + 4\tabcolsep\relax}@{}}{\footnotesize Nota: Con \texttt{abort='1'} cualquier estado vuelve a \texttt{S\_CMD}; en \texttt{S\_PSTART} y \texttt{S\_PWAIT} se espera antes a \texttt{c\_done} porque el núcleo no puede interrumpirse a mitad de rondas (como máximo unos 26 ciclos).} \\
+\endlastfoot
+
+\texttt{S\_CMD} & \texttt{in\_ready=1}; con \texttt{in\_valid}: \texttt{clear}, carga de modo, longitudes y configuración. & \texttt{msg\_len=0} $\to$ \texttt{S\_PAD1}; si no $\to$ \texttt{S\_ABSORB}. \\
+\texttt{S\_ABSORB} & \texttt{in\_ready=1}; con \texttt{in\_valid}: XOR de la palabra (enmascarada si es parcial) en el carril \texttt{lane\_idx}. & Palabra completa y bloque lleno $\to$ \texttt{S\_PSTART} (\texttt{ret=S\_ABSORB}, o \texttt{S\_PAD1} si \texttt{bytes\_left=8}); última palabra completa sin llenar bloque o palabra parcial $\to$ \texttt{S\_PAD1}. \\
+\texttt{S\_PAD1} & XOR del byte de sufijo ($\texttt{suffix} \ll 8\cdot\texttt{pad\_off}$) en \texttt{pad\_lane} (byte \texttt{pad\_off}). & $\to$ \texttt{S\_PAD2}. \\
+\texttt{S\_PAD2} & XOR de \texttt{0x80} en el byte 7 del carril \texttt{rate\_lanes-1}. & \texttt{out\_left=0} $\to$ \texttt{S\_CMD}; si no $\to$ \texttt{S\_PSTART} (\texttt{ret=S\_SQUEEZE}). \\
+\texttt{S\_PSTART} & \texttt{c\_start=1} (\texttt{start=1} al núcleo) durante 1 ciclo. & $\to$ \texttt{S\_PWAIT}. \\
+\texttt{S\_PWAIT} & Espera \texttt{c\_done}. & Con \texttt{c\_done} $\to$ \texttt{ret\_state}. \\
+\texttt{S\_SQUEEZE} & \texttt{out\_valid=1}, entrega el carril \texttt{lane\_idx}; con \texttt{out\_ready}, resta 8 a \texttt{out\_left}. & Con \texttt{out\_ready}: última palabra $\to$ \texttt{S\_CMD}; rate agotado $\to$ \texttt{S\_PSTART} (\texttt{ret=S\_SQUEEZE}). \\
+\end{longtable}
+\endgroup
 
 \paragraph{Absorbing}
 En \texttt{S\_ABSORB}, la palabra de entrada (con intercambio de bytes si \texttt{BIG\_ENDIAN\_WORDS}) se combina con XOR en el lane \texttt{lane\_idx} mediante las señales internas \texttt{c\_we}, \texttt{c\_sel} y \texttt{c\_din}. El contador \texttt{bytes\_left} (24 bits) cuenta los bytes por absorber. La prueba \texttt{bytes\_left(23 downto 3) = 0} detecta que quedan entre 1 y 7 bytes: en ese caso se enmascaran a cero los bytes no válidos de la palabra (\texttt{nb = bytes\_left(2 downto 0)}), de modo que el XOR solo aporta bytes del mensaje. Cuando \texttt{lane\_idx = rate\_lanes - 1} el bloque está lleno y se lanza una permutación; si el mensaje termina exactamente en el límite del bloque (\texttt{bytes\_left=8}), \texttt{ret\_state} apunta a \texttt{S\_PAD1} y el relleno va a un bloque nuevo, tal como exige pad10*1 cuando $m$ es múltiplo de $r$ \cite{NIST_FIPS_202} (el relleno nunca es vacío).
@@ -244,7 +253,7 @@ El comportamiento secuencial de la unidad de control de \texttt{keccak\_sponge} 
 
 \begin{figure}[H]
 \centering
-\resizebox{\textwidth}{!}{%
+\resizebox{0.95\textwidth}{!}{%
 \begin{tikzpicture}[
     ->,
     >=Stealth,
@@ -288,7 +297,7 @@ El comportamiento secuencial de la unidad de control de \texttt{keccak\_sponge} 
 \caption{Diagrama de estados de la unidad de control de \texttt{keccak\_sponge}.}
 \label{fig:fsm_keccak}
 \vspace{4pt}
-\raggedright\footnotesize Nota: Las líneas discontinuas representan el retorno dinámico según \texttt{ret\_state}, también se omite la transición global de \texttt{abort}. \\ Fuente: Elaboración propia. 
+\raggedright\footnotesize Nota: Las líneas discontinuas representan el retorno dinámico según \texttt{ret\_state}, también se omite la transición global de \texttt{abort}.
 \end{figure}
 
 \subsection{Verificación funcional}
@@ -303,7 +312,9 @@ La validación funcional del bloque se llevó a cabo de forma jerárquica tomand
 \subsection{Latencia y rendimiento}
 
 \begin{table}[ht]
-\centering\footnotesize
+\centering
+\footnotesize
+\caption{Costo en ciclos de cada evento.}
 \begin{tabular}{p{5.5cm}cp{4.6cm}}
 \toprule
 Evento & Ciclos & Observación \\
@@ -315,7 +326,6 @@ Una permutación & 26 & 1 de \texttt{S\_PSTART}, 24 de rondas, 1 hasta ver \text
 Entregar una palabra de salida & 1 & con \texttt{out\_ready} permanente \\
 \bottomrule
 \end{tabular}
-\caption{Costo en ciclos de cada evento.}
 \label{hw:lat}
 \end{table}
 

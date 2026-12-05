@@ -11,7 +11,7 @@ Para el código externo se tomó como referencia el par de codificador y decodif
     \item Campo finito de Galois $\text{GF}(2^8)$, es decir, longitud de palabra $m = 8$.
     \item Polinomio primitivo = 285, 0x11D en hexadecimal, 100011101 en binario ($x^8 + x^4 + x^3 + x^2 + 1$).
     \item Elemento primitivo $\alpha = 0x02$, 00000010 en binario equivalente al polinomio $\alpha = x \text{ en } \mathbb{F}_{2^8}$.
-    \item Primera raíz consecutiva (FCR) = 1, el polinomio generador abarca $\alpha^i$ con $i \in {1,2,...,2t}$, con $2t = 30$.
+    \item Primera raíz consecutiva (FCR) = 1, ya que $\alpha^i$ con $i \in \{1,2,...,2t\}$, con $2t = 30$.
 \end{itemize}
 
 \paragraph{Ajuste de parámetros genéricos} Se modificaron los parámetros \texttt{generic} en las entidades de codificación y decodificación (\textit{word width}, longitud de bloque $N=46$, longitud de mensaje $K=16$, número de símbolos de paridad $2t=30$ y campo finito $GF_256$) para sincronizar el flujo de bytes con las memorias internas de HQC y garantizar el procesamiento sin errores de longitud en registros de entrada o salida.

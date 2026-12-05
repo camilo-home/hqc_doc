@@ -10,19 +10,19 @@
 
 % --- PÁGINAS PRELIMINARES (sin número de página visible) ---
 \pagestyle{empty}
-\input{Portada/MisDatos}
-\include{Portada/portada}
-\include{Portada/contraportada}
+%\input{Portada/MisDatos}
+%\include{Portada/portada}
+%\include{Portada/contraportada}
 
 \clearpage
 %\pagenumbering{roman}
 \setcounter{page}{3} % Usa {3} si portada y contraportada se cuentan como i y ii; usa {1} si deseas iniciar en i
 \pagestyle{plain}
 
-\include{Contenido/Resumen}
-\tableofcontents
-\listoffigures
-\listoftables
+%\include{Contenido/Resumen}
+%\tableofcontents
+%\listoffigures
+%\listoftables
 
 % --- INICIO DEL CUERPO DEL DOCUMENTO (numeración arábiga desde 1) ---
 % Usar si se encesita reiniciar la numeracion
@@ -39,8 +39,9 @@
 \include{Contenido/Cap_3_Metodologia}
 \include{Contenido/Cap_4_Desarrollo}
 \include{Contenido/Cap_5_Resultados}
+\include{Contenido/Cap_6_conclusiones}
 
-\include{Referencias/bibliografia}
+%\include{Referencias/bibliografia}
 
 \appendix
 \include{Contenido/anexo_a}

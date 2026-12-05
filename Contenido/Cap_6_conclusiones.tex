@@ -1,0 +1,26 @@
+\chapter{Conclusiones}
+El desarrollo de este trabajo de grado permitió diseñar, implementar y validar físicamente una arquitectura hardware modular y determinista del mecanismo de encapsulación de claves post-cuántico HQC-128 (\textit{Hamming Quasi-Cyclic}) en lenguaje VHDL-2008 sobre la plataforma FPGA Intel Cyclone~IV~E (\texttt{EP4CE115F29C7}). A partir del análisis de la teoría, la verificación funcional y la ejecución práctica sobre hardware real, se establecen las siguientes conclusiones:
+
+\begin{itemize}
+    \item \textbf{Validación metodológica y equivalencia funcional:} La implementación de un modelo de referencia en Python permitió descomponer y auditar cada etapa aritmética del esquema sobre el anillo $\mathbb{F}_2[x]/(x^p - 1)$ y los códigos concatenados Reed-Solomon y Reed-Muller. Este enfoque garantizó una transición libre de ambigüedades hacia la descripción RTL pura en VHDL-2008, logrando una equivalencia bit a bit frente a los vectores oficiales KAT (\textit{Known Answer Tests}) del NIST tanto en simulación funcional (\textit{QuestaSim}) como en ejecución encadenada sobre hardware real mediante el analizador lógico \textit{SignalTap~II}.
+    
+    \item \textbf{Compromiso arquitectónico entre área, determinismo y velocidad:} La adopción de caminos de datos compactos y unidades iterativas para el núcleo criptográfico \texttt{SHAKE256}, el muestreo de peso fijo en tiempo constante y la multiplicación polinomial permitió desplegar la arquitectura completa dentro de las restricciones lógicas y de memoria (\texttt{M9K}) de una FPGA de nodo tecnológico de $60\text{ nm}$. Aunque las frecuencias máximas alcanzadas ($86.42\text{ MHz}$ a $110.29\text{ MHz}$) y las latencias de ejecución contrastan con los aceleradores masivamente paralelos reportados en dispositivos de $28\text{ nm}$ (Artix-7), la arquitectura propuesta prioriza la compacidad estructural, el determinismo ciclo a ciclo y la verificabilidad física en sistemas embebidos de recursos acotados.
+    
+    \item \textbf{Comportamiento energético y seguridad térmica:} La caracterización mediante \textit{Power Analyzer} alimentado con vectores de conmutación reales (\texttt{.vcd}) delimitados al cómputo efectivo demostró que el consumo dinámico escala proporcionalmente a la complejidad de cada primitiva, pasando de $103.85\text{ mW}$ en \texttt{hqc\_keygen} a $156.75\text{ mW}$ en \texttt{hqc\_encaps} y $508.19\text{ mW}$ en \texttt{hqc\_decaps}, siendo los registros secuenciales y los bloques de memoria embebida los principales consumidores de energía. La temperatura de unión máxima estimada alcanzó apenas $29.6\,^\circ\text{C}$ bajo convección natural, confirmando una operación térmicamente segura sin requerir disipación activa.
+    
+    \item \textbf{Contribución institucional y proyección:} Más allá de demostrar la viabilidad práctica de ejecutar el ciclo completo de HQC-128 en hardware reprogramable, este trabajo constituye un aporte pionero en el ámbito institucional y regional dentro del diseño digital para criptografía post-cuántica. Al entregar una arquitectura RTL modular, documentada y validada experimentalmente sobre silicio, la tesis establece un punto de partida técnico y metodológico verificable para futuras investigaciones orientadas a la aceleración hardware y la migración hacia infraestructuras de comunicaciones resistentes a la computación cuántica.
+\end{itemize}
+
+\section{Trabajos Futuros}
+
+Con el propósito de dar continuidad a la línea de investigación abierta por este proyecto, se proponen las siguientes direcciones de desarrollo futuro:
+
+\begin{itemize}
+    \item \textbf{Optimización de paralelismo y cauce (\textit{pipelining}):} Explorar el desenrollado parcial del núcleo Keccak-$f$[1600], el solapamiento entre la extracción de índices dispersos y la multiplicación polinomial, y el uso de memorias multipuerto para reducir significativamente la latencia por operación en aplicaciones de alto tráfico.
+    
+    \item \textbf{Integración en sistemas en chip (SoC) mediante buses estándar:} Encapsular las primitivas desarrolladas como periféricos aceleradores con interfaces estándar (\textit{Avalon-MM} o \textit{AXI4-Lite/Stream}) para operar en arquitecturas híbridas procesador-FPGA (como Nios~II o ARM Cortex-A9).
+    
+    \item \textbf{Contramedidas contra ataques de canal lateral:} Evaluar la vulnerabilidad física del diseño frente a ataques de análisis diferencial de potencia (DPA) o electromagnéticos (EMA) e incorporar técnicas de enmascaramiento (\textit{masking}) y ocultamiento (\textit{hiding}) sobre las operaciones sensibles de desencapsulación.
+    
+    \item \textbf{Escalamiento a niveles superiores de seguridad:} Parametrizar las dimensiones de los polinomios, memorias y códecs para soportar de forma configurable los conjuntos de parámetros HQC-192 (nivel 3 NIST) y HQC-256 (nivel 5 NIST).
+\end{itemize}
