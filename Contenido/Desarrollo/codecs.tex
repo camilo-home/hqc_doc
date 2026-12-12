@@ -50,12 +50,12 @@ El módulo es síncrono con el reloj maestro del sistema y puede aceptar hasta u
 
 La latencia total es de $2m+2=16$ ciclos. El árbol de argmax compara pares y conserva el mayor, de esta manera, el elemento derecho solo gana si es estrictamente mayor, lo que reproduce el criterio de desempate de la referencia. Con el parámetro \texttt{generator\_matrix\_01 = true}, el bit $a_7$ se corrige con la paridad del índice, sin embargo HQC emplea su instancia declarada en \texttt{false}.
 
-Las siguientes Tablas~\ref{tab:rm-puertos} y \ref{tab:rm-generics} presentan los puertos y parámetros genéricos de la entidad \texttt{rm\_decoder}.
+Las Tablas~\ref{tab:rm-generics} y \ref{tab:rm-puertos} presentan los puertos y parámetros genéricos de la entidad \texttt{rm\_decoder}.
 
 \begin{table}[H]
 \centering
 \footnotesize
-\caption{Parámetros genéricos de \texttt{RMDecoder}.}
+\caption{Parámetros genéricos de \texttt{rm\_decoder}.}
 \label{tab:rm-generics}
 \begin{tabular}{l c p{10cm}}
 \hline

@@ -215,14 +215,14 @@ En resumen, operando de manera desacoplada a sus respectivas frecuencias máxima
 
 \section{ESTIMACIÓN DE CONSUMO DE POTENCIA Y DISIPACIÓN TÉRMICA}
 
-Para cuantificar el consumo energético de las primitivas de HQC-128 sobre el dispositivo Intel Cyclone~IV~E (\texttt{EP4CE115F29C7}), se empleó la herramienta \textit{Power Analyzer} de \textit{Quartus Prime} bajo condiciones térmicas nominales ($T_{\text{amb}} = 25.0\,^\circ\text{C}$, flujo de aire en reposo sin disipador y tensión de núcleo $V_{\text{CCINT}} = 1.20\text{ V}$). Con el fin de capturar la actividad de conmutación real de cada arquitectura ignorando los ciclos en reposo y las transferencias de interfaz, se generaron archivos de volcado de cambios de valor (\texttt{.vcd}) en \textit{QuestaSim} delimitados estrictamente a la ventana de cómputo efectivo (\texttt{cycles\_core}) durante la ejecución de el vector KAT oficial \#0. Al cargar estos estímulos en \textit{Power Analyzer} con filtrado de transitorios (\textit{glitch filtering}), se alcanzó una cobertura de actividad real superior al $97.6\%$ sobre los registros y nodos principales en los tres módulos, complementando los nodos internos optimizados durante el \textit{Place \& Route} mediante estimación estadística (\textit{vectorless estimation}).
+Para cuantificar el consumo energético de las primitivas de HQC-128 sobre el dispositivo Intel Cyclone~IV~E (\texttt{EP4CE115F29C7}), se empleó la herramienta \textit{Power Analyzer} de \textit{Quartus Prime} bajo condiciones térmicas nominales ($T_{\text{amb}} = 25.0\,^\circ\text{C}$, flujo de aire en reposo sin disipador y tensión de núcleo $V_{\text{CCINT}} = 1.20\text{ V}$). Con el fin de capturar la actividad de conmutación real de cada arquitectura ignorando los ciclos en reposo y las transferencias de interfaz, se generaron archivos de volcado de cambios de valor (\texttt{.vcd}) en \textit{QuestaSim} delimitados estrictamente a la ventana de cómputo efectivo (\texttt{cycles\_core}) durante la ejecución de el vector KAT oficial \#0 con un reloj de 50 MHz. Al cargar estos estímulos en \textit{Power Analyzer} con filtrado de transitorios (\textit{glitch filtering}), se alcanzó una cobertura de actividad real superior al $97.6\%$ sobre los registros y nodos principales en los tres módulos, complementando los nodos internos optimizados durante el \textit{Place \& Route} mediante estimación estadística (\textit{vectorless estimation}).
 
 La Tabla~\ref{tab:power_hqc128_completo} resume las métricas de disipación térmica obtenidas para cada primitiva desglosada por bloque funcional y por primitiva.
 
 \begin{table}[H]
 \centering
 \footnotesize
-\caption{Desglose de potencia dinámica por bloque funcional, disipación térmica total y temperatura de unión estimada por primitiva de HQC-128 en Cyclone~IV~E (\texttt{EP4CE115F29C7}).}
+\caption{Desglose de potencia dinámica por bloque funcional, disipación térmica total y temperatura de unión estimada por primitiva de HQC-128 en Cyclone~IV~E (\texttt{EP4CE115F29C7}) a 50 MHz.}
 \label{tab:power_hqc128_completo}
 \begin{tabular}{lcccccccc}
 \toprule
@@ -242,7 +242,7 @@ En cuanto al comportamiento dinámico del núcleo, \texttt{hqc\_keygen} registra
 \section{VALIDACIÓN FUNCIONAL EN HARDWARE}
 Para verificar el correcto funcionamiento de la arquitectura completa de HQC-128 tras su síntesis e implementación física en el dispositivo FPGA Cyclone~IV~E (\texttt{EP4CE115F29C7}), se llevó a cabo una validación experimental en tiempo real mediante el analizador lógico embebido de Quartus, SignalTap~II, a través de la interfaz JTAG. Esta prueba permite inspeccionar directamente los buses internos de datos y las señales de control del sistema operando sobre el silicio, descartando discrepancias entre la simulación comportamental que se hizo en Questa y el comportamiento físico real con el diseño cargado dentro de la FPGA.
 
-La verificación se estructuró tomando como referencia cinco vectores de prueba conocidos KAT (\textit{Known Answer Tests}) correspondientes a los índices 0, 29, 49, 79 y 99 de la especificación oficial de HQC-128 presentada en la Ronda~4 del proceso de estandarización de criptografía postcuántica del NIST~\cite{NISTIR8545_2025} (vigente con la version de la especificación que se tomo de referencia para el proyecto). La implementación oficial de referencia de HQC-128 disponible en el repositorio oficial del proyecto~\cite{repo_pqc_hqc}.
+La verificación se estructuró tomando como referencia cinco vectores de prueba conocidos KAT (\textit{Known Answer Tests}) correspondientes a los índices 0, 29, 49, 79 y 99, generados con la implementación de referencia de HQC-128 v5.0.0 \cite{repo_pqc_hqc}, versión que corresponde con la especificación del 22 de agosto de 2025 \cite{HQC} que se tomo de referencia para el proyecto.
 
 Para cada caso seleccionado, se evaluaron dos escenarios que comprueban tanto la integridad del flujo criptográfico como la seguridad frente a textos cifrados manipulados.
 
@@ -259,7 +259,7 @@ En la Tabla~\ref{tab:kat_oficiales} se consignan las claves de referencia de 256
 \label{tab:kat_oficiales}
 \begin{tabular}{c c c}
 \toprule
-KAT & Clave compartida nominal $K = \text{ss}$, 256~bits & Clave de rechazo \\
+KAT & Clave compartida nominal $K = \text{ss}$, 256~bits & Clave de rechazo $K_{rej}$ \\
 \midrule
 0  & \begin{tabular}{@{}c@{}}\texttt{31D476B2A4D41B493246E055FB9D3088} \\ \texttt{B3D3E4AE8D480477C66A271920C6C849}\end{tabular} & \begin{tabular}{@{}c@{}}\texttt{5C524294571AEFC632D49EA55F9F2475} \\ \texttt{1AA74235D405400268EFB1FD880950FA}\end{tabular} \\
 \midrule
@@ -283,7 +283,7 @@ En la Tabla~\ref{tab:kat_hardware} se presentan los valores capturados en los re
 \label{tab:kat_hardware}
 \begin{tabular}{c c c}
 \toprule
-KAT & Clave desencapsulada nominal ($\text{ss}'$, 256~bits) & Clave de rechazo obtenida ($K_{\text{rej}}$, bit~0 alterado)\textsuperscript{*} \\
+KAT & Clave desencapsulada nominal ($\text{ss}'$, 256~bits) & Clave de rechazo obtenida ($K_{\text{rej}}$)\textsuperscript{*} \\
 \midrule
 0  & \begin{tabular}{@{}c@{}}\textcolor{red}{\texttt{31D476B2A4D41B493246E055FB9D3088}} \\ \textcolor{red}{\texttt{B3D3E4AE8D480477C66A271920C6C849}}\end{tabular} & \begin{tabular}{@{}c@{}}\textcolor{red}{\texttt{5C524294571AEFC632D49EA55F9F2475}} \\ \textcolor{red}{\texttt{1AA74235D405400268EFB1FD880950FA}}\end{tabular} \\
 \midrule
@@ -304,7 +304,7 @@ KAT & Clave desencapsulada nominal ($\text{ss}'$, 256~bits) & Clave de rechazo o
 Los buses de 256~bits \texttt{ss\_encaps[255..0]} (clave compartida $K$ producida en origen durante la encapsulación) y \texttt{ss\_prime\_decaps[255..0]} (clave $\text{ss}'$ entregada en recepción tras la desencapsulación). En los casos nominales ambos buses convergen al mismo valor hexadecimal y bajo inyección de falla, \texttt{ss\_prime\_decaps[255..0]} entrega el valor de rechazo implícito $K_{\text{rej}}$.
 
 \section{COMPARACIÓN CON EL ESTADO DEL ARTE}
-Con el propósito de contextualizar el desempeño, el consumo de recursos lógicos y las decisiones de diseño adoptadas en la arquitectura propuesta (\texttt{hqc\_kem\_pipeline}), en esta sección se contrasta la presente implementación frente a las principales arquitecturas en hardware del algoritmo HQC reportadas en la literatura reciente para el nivel de seguridad NIST 1 (HQC-128). Además, se fundamentan desde una perspectiva arquitectónica las razones que explican las diferencias de latencia, frecuencia de operación y ocupación de área entre los aceleradores de alto rendimiento del estado del arte y el diseño modular enfocado en dispositivos embebidos de gama media.
+Con el propósito de contextualizar el desempeño, el consumo de recursos lógicos y las decisiones de diseño adoptadas en la arquitectura propuesta, en esta sección se contrasta la presente implementación frente a las principales arquitecturas en hardware del algoritmo HQC reportadas en la literatura reciente para el nivel de seguridad NIST 1 (HQC-128). Además, se fundamentan desde una perspectiva arquitectónica las razones que explican las diferencias de latencia, frecuencia de operación y ocupación de área entre los aceleradores de alto rendimiento del estado del arte y el diseño modular enfocado en dispositivos embebidos de gama media.
 
 La Tabla~\ref{tab:sota_hqc128} consolida las métricas de desempeño temporal (frecuencia máxima, ciclos de reloj y latencia en microsegundos para las primitivas \textit{KeyGen}, \textit{Encaps} y \textit{Decaps}) y utilización de recursos físicos reportadas en dichas investigaciones.
 
@@ -314,27 +314,32 @@ La Tabla~\ref{tab:sota_hqc128} consolida las métricas de desempeño temporal (f
 \label{tab:sota_hqc128}
 \footnotesize
 \setlength{\tabcolsep}{3.2pt}
-\begin{tabular}{>{\raggedright\arraybackslash}m{4cm} c c c c >{\raggedright\arraybackslash}m{2.9cm}}
+\begin{tabular}{>{\raggedright\arraybackslash}m{4cm} c c c c >{\raggedright\arraybackslash}m{3.2cm}}
 \toprule
 Referencia / Enfoque & $F_{\max}$ & KeyGen & Encaps & Decaps & Recursos \\
- & (MHz) & ($\mu$s / cc) & ($\mu$s / cc) & ($\mu$s / cc) & (Lógica / Reg / Mem) \\
+ & (MHz) & ($\mu$s / ciclos) & ($\mu$s / ciclos) & ($\mu$s / ciclos) & (Lógica / Reg / Mem) \\
 \midrule
-Antognazza \textit{et al.} (2024) \newline \textit{Módulos separados} & 179--208 & 30 $\mu$s \newline (6,203) & 79 $\mu$s \newline (13,314) & 119 $\mu$s \newline (19,880) & 12.3k--16.5k LUT \newline 9.9k--13.8k FF \newline 20--22 BRAM \\
+Antognazza \textit{et al.} (2024) \newline \textit{Módulos separados} & 167--208 & 30 $\mu$s \newline (6\,203) & 79 $\mu$s \newline (13\,314) & 119 $\mu$s \newline (19\,880) & 12,3k--18,8k LUT\textsuperscript{‡} \newline 8,3k--12,3k FF\textsuperscript{‡} \newline 20--20,5 BRAM \\
 \midrule
-Antognazza \textit{et al.} (2025) \newline \textit{Acelerador unificado} & 143 & 39 $\mu$s \newline ($\approx$5,577) & 82 $\mu$s \newline ($\approx$11,726) & 128 $\mu$s \newline ($\approx$18,304) & 26,561 LUT \newline 13,636 FF \newline 28 BRAM \\
+Antognazza \textit{et al.} (2025) \newline \textit{Acelerador unificado} & 143 & 39 $\mu$s \newline ($\approx$5\,577) & 82 $\mu$s \newline ($\approx$11\,726) & 128 $\mu$s \newline ($\approx$18\,304) & 26\,561 LUT \newline 13\,636 FF \newline 28 BRAM \\
 \midrule
-Li \textit{et al.} (2023) \newline \textit{Arquitectura completa} & 178 & 110 $\mu$s \newline ($\approx$20k) & 220 $\mu$s \newline ($\approx$40k) & 380 $\mu$s \newline ($\approx$70k) & 19,794 LUT \newline 11,079 FF \newline 68 BRAM \\
+Li \textit{et al.} (2023) \newline \textit{Arquitectura completa} & 178 & 110 $\mu$s \newline ($\approx$20k) & 220 $\mu$s \newline ($\approx$40k) & 380 $\mu$s \newline ($\approx$70k) & 19\,794 LUT \newline 11\,079 FF \newline 68 BRAM \\
 \midrule
-Deshpande \textit{et al.} (2023) \newline \textit{Referencia high-speed} & 179--192 & 88 $\mu$s \newline (15,759) & 125 $\mu$s \newline (22,423) & 207 $\mu$s \newline (37,192) & 12.5k--16.5k LUT \newline 8.1k--14.5k FF \newline 13--22 BRAM \\
+Deshpande \textit{et al.} (2023) \newline \textit{Alta velocidad} & 179 & 88 $\mu$s \newline (15\,759) & 125 $\mu$s \newline (22\,423) & 207 $\mu$s \newline (37\,192) & 2,4k--11,0k LUT\textsuperscript{†} \newline 0,9k--7,0k FF\textsuperscript{†} \newline 10--22 BRAM \\
 \midrule
-Tu \textit{et al.} (2024) \newline \textit{Solo codificador RS-RM} & 228 & --- & \textit{Enc: } \newline 0.27 $\mu$s (62) & --- & 680 LUT \newline 617 FF \newline 2 BRAM \\
+Tu \textit{et al.} (2024) \newline \textit{Solo codificador RS-RM} & 228 & --- & \textit{Enc.:} \newline 0,27 $\mu$s (62) & --- & 680 LUT \newline 617 FF \newline 2 BRAM \\
 \midrule
-\textbf{Este trabajo (2026)} \newline \textit{Cyclone~IV~E (Módulos RTL)}\textsuperscript{*} & 86.4--110.3 & 186.2 $\mu$s \newline (20,539) & 233.9 $\mu$s \newline (25,520) & 537.1 $\mu$s \newline (46,412) & 10.9k--37.7k LE \newline 3.9k--19.6k Reg \newline 17--68 M9K \\
+\textbf{Este trabajo (2026)} \newline \textit{Cyclone~IV~E (módulos RTL)}\textsuperscript{*} & 86,4--110,3 & 186,2 $\mu$s \newline (20\,539) & 233,9 $\mu$s \newline (25\,520) & 537,1 $\mu$s \newline (46\,412) & 10,9k--37,7k LE \newline 3,9k--19,6k Reg \newline 17--68 M9K \\
 \bottomrule
 \end{tabular}
 
 \vspace{4pt}
-\scriptsize \textsuperscript{*}Rangos de recursos por módulo aislado según la Tabla~\ref{tab:recursos_etapas_hqc} (donde \texttt{hqc\_decaps} incluye internamente el re-cifrado \texttt{hqc\_encrypt} y el decodificador concatenado). Tiempos evaluados a la $F_{\max}$ individual de cada etapa ($110.29\text{ MHz}$, $109.12\text{ MHz}$ y $86.42\text{ MHz}$).
+\scriptsize
+\textsuperscript{*}Rangos por módulo aislado según la Tabla~\ref{tab:recursos_etapas_hqc} (\texttt{hqc\_decaps} incluye el re-cifrado \texttt{hqc\_encrypt} y el decodificador concatenado). Tiempos a la $F_{\max}$ de cada etapa (110,29; 109,12 y 86,42~MHz).
+\textsuperscript{†}Sin SHAKE256, según la Tabla V de Antognazza \textit{et al.} (2024).
+\textsuperscript{‡}Suma de la Tabla V del artículo (sin SHAKE256) y del SHAKE256 (5\,520 LUT y 2\,810 FF).
+Los ciclos de Antognazza (2025) se estiman como $\mu$s $\times$ MHz; los de Li, a partir de Mciclos redondeados.
+Los BRAM de la literatura son bloques de 36 Kb (o 18 Kb), y los M9K son de 9 Kb.
 \end{table}
 
 \subsection{Justificación técnica y compromiso diseño-área-desempeño}
@@ -345,4 +350,4 @@ En primer lugar, los aceleradores de alto rendimiento adoptan caminos de datos e
 
 A nivel algorítmico, las soluciones del estado del arte incorporan optimizaciones específicas como el reordenamiento en tiempo constante del muestreo, ejecutando $h \cdot y$ o $h \cdot r_b$ en paralelo con la extracción de índices en \texttt{SHAKE256}, resultando hasta en un $32\%$ de ahorro en latencia, la Transformada Rápida de Hadamard (FHT) con evaluación paralela de 16 candidatos ($1\,244\text{ ciclos}$ en Reed-Muller), el decodificador Reed-Solomon sin inversiones ePIBMA ($97\text{ ciclos}$) y multiplicadores combinacionales fijos en $\mathbb{F}_{2^8}$. En el presente diseño se optó por una ejecución estrictamente secuencial por etapas y bloques aritméticos iterativos con el fin de preservar la simplicidad de las máquinas de estados finitos (FSM) y facilitar la trazabilidad de señales internas.
 
-Finalmente, existe una brecha estructural de silicio entre plataformas: los trabajos de referencia fueron sintetizados sobre Xilinx Artix-7 (\texttt{xc7a200t-3}) en nodo de $28\text{ nm}$ con LUTs de 6 entradas y bloques BRAM36K de doble puerto verdadero, alcanzando frecuencias cercanas a $200\text{ MHz}$. Por su parte, la tarjeta Terasic DE2-115 emplea una FPGA Cyclone~IV~E (\texttt{EP4CE115F29C7}) de $60\text{ nm}$ basada en LUTs de 4 entradas y bloques M9K ($9\text{ Kbits}$, equivalentes a un cuarto de la capacidad de un BRAM36K), donde un diseño de $26\,561\text{ LUTs}$ de 6 entradas superaría los $40\,000\text{ LEs}$ y degradaría severamente la $F_{\max}$ por retardo de interconexión. En consecuencia, las diferencias observadas no obedecen a una ineficiencia funcional o de diseño, sino a un matiz entre aceleradores de mínima latencia para infraestructura crítica y una arquitectura modular compacta, determinista y verificable en tiempo real sobre hardware embebido de recursos acotados.
+Finalmente, existe una brecha estructural de silicio entre plataformas: los trabajos de referencia fueron sintetizados sobre Xilinx Artix-7 en nodo de $28\text{ nm}$ con LUTs de 6 entradas y bloques BRAM36K de doble puerto verdadero, alcanzando frecuencias entre 143 y 228 MHz. Por su parte, la tarjeta Terasic DE2-115 emplea una FPGA Cyclone~IV   ~E (\texttt{EP4CE115F29C7}) de $60\text{ nm}$ basada en LUTs de 4 entradas y bloques M9K de $9\text{ Kbits}$, equivalentes a un cuarto de la capacidad de un BRAM36K. Con LUTs más estrechas, una misma función combinacional requiere en general más niveles de lógica, y con un nodo más antiguo los retardos de celdas e interconexión son mayores, ambos factores contribuyen a una frecuencia de operación menor y hacen que las cifras de área y de frecuencia no sean directamente comparables entre familias. Por ello, la Tabla~\ref{tab:sota_hqc128} debe leerse como una referencia de orden de magnitud y no como una comparación normalizada.

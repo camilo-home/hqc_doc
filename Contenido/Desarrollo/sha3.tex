@@ -4,6 +4,7 @@ La implementación de este módulo se organiza en cuatro niveles: \texttt{keccak
 
 \begin{table}[H]
 \centering\footnotesize
+\caption{Módulos del núcleo SHA-3 y función esponja}
 \begin{tabular}{p{3cm}p{2.0cm}p{4.8cm}p{5.5cm}}
 \toprule
 Submódulo & Tipo & Función & Costo / estructura \\
@@ -19,7 +20,6 @@ Submódulo & Tipo & Función & Costo / estructura \\
 \texttt{keccak\_sponge} & secuencial (FSM) & absorción, relleno, exprimido y \emph{handshake} de 64 bits & $\approx 89$ FF de control \\
 \bottomrule
 \end{tabular}
-\caption{Módulos del núcleo SHA-3 y }
 \label{hw:mod}
 \end{table}
 
@@ -30,7 +30,7 @@ Submódulo & Tipo & Función & Costo / estructura \\
 \subsection{Interfaz y protocolo}
 La entrada usa como protocolo un \textit{handshake} de \texttt{in\_valid/in\_ready} y un bus de datos \texttt{in\_data[63:0]}. La primera palabra aceptada es el comando que le indica la configuración de operación al modulo y le siguen $\lceil \texttt{msg\_len}/8\rceil$ palabras de mensaje, gracias a que la longitud de la entrada va especificada en el comando, los bytes no válidos de la última palabra se ignoran de manera automática.
 
-La salida también opera mediante \textit{handshake} con \texttt{out\_valid/out\_ready/out}, el modulo exportara $\lceil \texttt{out\_len}/8\rceil$ palabras por el bus de datos \textit{\_data[63:0]} y la ultima palabra del flujo es confirmada con el pin \textit{out\_last} en alto durante ese ciclo, los bytes sobrantes de la última palabra salen puestos a 0 siempre que se haya especificado una salida finita en el comando inicial o el modo de operación sea una función SHA-3. Hasta que la salida termina no se acepta otro comando. 
+La salida también opera mediante \textit{handshake} con \texttt{out\_valid/out\_ready/out}, el modulo exportara $\lceil \texttt{out\_len}/8\rceil$ palabras por el bus de datos \textit{out\_data[63:0]} y la ultima palabra del flujo es confirmada con el pin \textit{out\_last} en alto durante ese ciclo, los bytes sobrantes de la última palabra salen puestos a 0 siempre que se haya especificado una salida finita en el comando inicial o el modo de operación sea una función SHA-3. Hasta que la salida termina no se acepta otro comando. 
 
 Dado que el módulo tiene modo de operación con salida infinita (solo en SHAKE), cuenta con una entrada \texttt{abort}, que cancela la operación y devuelve la FSM a \texttt{S\_CMD}.
 

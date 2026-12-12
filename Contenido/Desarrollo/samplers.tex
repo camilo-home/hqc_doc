@@ -62,7 +62,7 @@ Una palabra se transfiere en el flanco de reloj en que \texttt{valid}$=$\texttt{
 \paragraph{Gearbox (adaptador de ancho de palabra)}Dado que el módulo XOF entrega palabras de 64~bits por cada transferencia válida mientras que los algoritmos de muestreo de soporte requieren candidatos de 24~bits (muestreo por rechazo) y 32~bits (muestreo de tiempo constante), cada bloque incorpora un adaptador de ancho de palabra (\textit{gearbox}) en su interfaz de entrada. Este componente serializa las palabras de 64~bits hacia el ancho interno correspondiente, manteniendo la alineación exacta de bytes con la referencia y controlando la señal \texttt{din\_ready} para solicitar una nueva palabra únicamente cuando se agotan los bits almacenados, esta utilidad se ampliara mas adelante en sus módulos correspondientes.
 
 \subsection{Módulo \texttt{sample\_vect}}
-Este bloque es el encargado de guardar vectores densos de distribución uniforme y longitud fija en una memoria dedicada, este módulo controla la lectura desde el XOF, la escritura en dicha memoria y el enmascarado de los bytes sobrantes de la ultima palabra para que el vector tenga el tamaño exacto de $n = 16\,669$ bits sin necesidad de incluir lógica de truncamiento la memoria. Su interfaz y puertos genéricos son los siguientes:
+Este bloque es el encargado de guardar vectores densos de distribución uniforme y longitud fija en una memoria dedicada, este módulo controla la lectura desde el XOF, la escritura en dicha memoria y el enmascarado de los bytes sobrantes de la ultima palabra para que el vector tenga el tamaño exacto de $n = 17\,669$ bits sin necesidad de incluir lógica de truncamiento la memoria. Su interfaz y puertos genéricos son los siguientes:
 
 \begin{table}[H]
 \centering
@@ -311,7 +311,7 @@ La operación interna del bloque se rige por tres constantes derivadas: el umbra
 
 \subsubsection{Adaptador de ancho 3:8 (64 a 24 bits)}
 
-Para desacoplar el bus de 64~bits del núcleo XOF de los candidatos de 24~bits requeridos por el muestreador por rechazo, el módulo implementa un adaptador de ancho de palabra basado en un registro acumulador \texttt{buf} de 80~bits (10~bytes) y un contador de ocupación \texttt{cnt} $\in [0, 10]$. Cuando hay menos de 3 bytes se carga una palabra desplazada $8\cdot\texttt{cnt}$ bits y se combina con OR; después se extraen 3 bytes y el búufer se desplaza 24 bits. El tamaño de 10 bytes se debe al peor caso: $\texttt{cnt}\le2$ antes de cargar y $2+8=10$ después.
+Para desacoplar el bus de 64~bits del núcleo XOF de los candidatos de 24~bits requeridos por el muestreador por rechazo, el módulo implementa un adaptador de ancho de palabra basado en un registro acumulador \texttt{buf} de 80~bits (10~bytes) y un contador de ocupación \texttt{cnt} $\in [0, 10]$. Cuando hay menos de 3 bytes se carga una palabra desplazada $8\cdot\texttt{cnt}$ bits y se combina con OR; después se extraen 3 bytes y el búfer se desplaza 24 bits. El tamaño de 10 bytes se debe al peor caso: $\texttt{cnt}\le2$ antes de cargar y $2+8=10$ después.
 
 Los bytes pendientes de consumir se mantienen siempre alineados hacia los bits menos significativos (\texttt{buf(8*cnt-1 downto 0)}), mientras que los bytes superiores no utilizados permanecen en cero.
 
@@ -577,7 +577,7 @@ Una vez que un candidato $u_{24}$ supera la prueba de umbral ($u_{24} < N_{\math
 \begin{equation}
     \mathit{posn} = u_{24} \text{ mod } n
 \end{equation}
-Si bien en VHDL el operador \texttt{mod} de \texttt{numeric\_std} es sintetizable para un divisor constante, su uso directo (\texttt{u24 mod n}) con $n = 17\,669$ infiere una red combinacional de restadores en cascada que consume una gran cantidad de celdas lógicas y aumenta la ruta critica al evaluarse en un solo ciclo. Para optimizar este cálculo se emplea la \textit{reducción de Barrett}, que sustituye la división por el producto con la constante predefinida $N_{32} = \lfloor 2^{32}/n \rfloor = 243\,079$, un desplazamiento lógico y una corrección final mediante resta condicional. Este producto se infiere sobre los bloques DSP dedicados de la FPGA y divide el proceso en tres estados registrados (\texttt{S\_CHK}, \texttt{S\_RED} y \texttt{S\_FIX}), lo que maximiza la frecuencia de reloj y garantiza portabilidad completa en VHDL estándar.
+Si bien en VHDL el operador \texttt{mod} de \texttt{numeric\_std} es sintetizable para un divisor constante, su uso directo (\texttt{u24 mod n}) con $n = 17\,669$ infiere una red combinacional de restadores en cascada que consume una gran cantidad de celdas lógicas y aumenta la ruta critica al evaluarse en un solo ciclo. Para optimizar este cálculo se emplea la \textit{reducción de Barrett}, que sustituye la división por el producto con la constante predefinida $N_{32} = \lfloor 2^{32}/n \rfloor = 243\,079$, un desplazamiento lógico y una corrección final mediante resta condicional. Este producto se infiere sobre los bloques DSP dedicados de la FPGA y divide el proceso en tres estados registrados (\texttt{S\_CHK}, \texttt{S\_RED} y \texttt{S\_FIX}), lo que maximiza la frecuencia de reloj y garantiza portabilidad completa en VHDL estándar, esta optimización solamente se implementa en este modulo.
 
 \begin{table}[H]
 \centering
@@ -620,7 +620,8 @@ Resto & \texttt{rd\_data} & 0 & 0 \\
 \paragraph{Limpieza}Al terminar de muestrear las \texttt{WT} posiciones, la FSM para al estado \texttt{CLEAN} donde se limpia el bitmap leyendo las posiciones desde \texttt{position\_mem}.
 
 \subsubsection{Temporización y recursos}
-PENDIENTE
+Cantidad de ciclos estimados durante la selección de posiciones candidatas.
+
 \begin{table}[H]
 \centering
 \footnotesize
@@ -640,7 +641,7 @@ Total t\'ipico ($\approx66$ aceptados) & $\approx620$ & $66\cdot8+25+68$ \\
 \end{table}
 
 \subsection{Módulo \texttt{samplefxwtmod}}
-Este bloque, al igual que el descrito anteriormente, muestrea vectores densos de distribución uniforme y longitud fija en una memoria dedicada, sin embargo, utiliza candidatos de 32 bit y su algoritmo de muestreo opera en tiempo constante, ya que justa las colisiones en un número fijo de ciclos.
+Este bloque, al igual que el descrito anteriormente, muestrea vectores dispersos de distribución uniforme y longitud fija en una memoria dedicada, sin embargo, utiliza candidatos de 32 bit y su algoritmo de muestreo opera en tiempo constante, ya que corrige las colisiones en un número fijo de ciclos.
 
 \begin{table}[H]
 \footnotesize
@@ -885,7 +886,7 @@ De forma complementaria, la Figura~\ref{fig:fsm_samplefxwtmod} presenta el diagr
 \end{figure}
 
 \paragraph{Fase 1: Pipeline de posiciones}
-Dado que el modulo opera en tiempo fijo, todos los valores candidatos a posicion provenientes del XOF atraviesan tres etapas registradas durante el estado de adquisicion \texttt{P1}, durante este estado se guardan todos las posciones crudas en la memoria posicional destino \texttt{pos\_mem} sin verificar posibles duplicados:
+Dado que el modulo opera en tiempo fijo, todos los valores candidatos a posicion provenientes del XOF atraviesan tres etapas registradas durante el estado de adquisicion \texttt{P1}, durante este estado se guardan todos las posciones crudas en la memoria posicional destino \texttt{pos\_mem} sin verificar posibles duplicados. Para la operacion modulo, esta entidad no usa reducción Barrett sino multiplicación y desplazamiento.
 
 \begin{table}[H]
 \centering

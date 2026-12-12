@@ -3,6 +3,9 @@
 \usepackage{lipsum}
 \usepackage[T1]{fontenc}
 \usepackage[letterpaper]{geometry}
+\usepackage{mathptmx}
+%\usepackage{tgtermes}
+\DeclareMathAlphabet{\mathcal}{OMS}{cmsy}{m}{n}
 
 % Márgenes actuales (2 cm). Si tu reglamento exige NTC 1486 estricto, cambia a:
 % lmargin=3cm, rmargin=2cm, tmargin=3cm, bmargin=3cm, footskip=1cm
@@ -220,11 +223,10 @@
 \renewcommand{\cftchapleader}{\cftdotfill{\cftdotsep}}
 \renewcommand{\cftchapaftersnum}{.}
 
-% Ajuste limpio de espacio entre capítulos en LOF y LOT
-
-
 % Anexos
-\usepackage[titletoc]{appendix}
+\usepackage{appendix}
+%\renewcommand{\appendixname}{ANEXO}
+
 
 % Navegación (siempre al final del preámbulo)
 \usepackage{url}

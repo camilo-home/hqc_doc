@@ -1,7 +1,7 @@
 \chapter{MARCO TEÓRICO}
 
 \section{CRIPTOGRAFÍA POSTCUÁNTICA (PQC) y KEM}
-La criptografía postcuántica (PQC, por sus siglas en inglés) comprende el conjunto de primitivas y protocolos criptográficos ejecutables sobre hardware clásico convencional cuya seguridad se fundamenta en problemas matemáticos que resisten ataques tanto de algoritmos clásicos como cuánticos. A partir de 2016, el Instituto Nacional de Estándares y Tecnología de los Estados Unidos (NIST) lideró un proceso internacional de evaluación y estandarización que clasificó las propuestas en distintas familias matemáticas \cite{alagic2022nistir8413, alagic2025nistir8545}, resumidas en la Tabla \ref{tab:familias_pqc}.
+La criptografía postcuántica (PQC, por sus siglas en inglés) comprende el conjunto de primitivas y protocolos criptográficos ejecutables sobre hardware clásico convencional cuya seguridad se fundamenta en problemas matemáticos que resisten ataques tanto de algoritmos clásicos como cuánticos. A partir de 2016, el Instituto Nacional de Estándares y Tecnología de los Estados Unidos (NIST) lideró un proceso internacional de evaluación y estandarización que clasificó las propuestas en distintas familias matemáticas \cite{NIST2025SelectHQC}, resumidas en la Tabla \ref{tab:familias_pqc}.
 
 \begin{table}[H]
 \centering
@@ -62,7 +62,7 @@ Berlekamp, McEliece y van Tilborg demostraron que la versión de decisión del S
 \subsection{Códigos cuasi-cíclicos y reducción de tamaño de claves}
 Las construcciones clásicas tipo McEliece emplean matrices sin estructura aparente para ocultar un código de Goppa, lo que obliga a almacenar claves públicas de cientos de kilobytes o superiores a $1\text{ MB}$, dificultando su integración en dispositivos con memoria restringida o protocolos con límites de transmisión. Para superar esta limitación, los esquemas modernos introducen \textit{códigos cuasi-cíclicos} (QC).
 
-Matemáticamente, las matrices circulantes binarias de dimensión $n \times n$ son isomorfas al anillo cociente de polinomios $\mathcal{R} = \mathbb{F}_2[X]/(X^n - 1)$, donde cada fila de la matriz corresponde a un desplazamiento cíclico de un único polinomio generador de grado menor que $n$. Al representar las matrices mediante vectores de polinomios en $\mathcal{R}$, el tamaño de las claves públicas y textos cifrados se reduce drásticamente a unos pocos kilobytes, vinculando la seguridad al \textit{problema de decodificación por síndrome cuasi-cíclico} (QCSD). En la Tabla 2 se contrastan ambos enfoques dentro de la familia basada en códigos.
+Matemáticamente, las matrices circulantes binarias de dimensión $n \times n$ son isomorfas al anillo cociente de polinomios $\mathcal{R} = \mathbb{F}_2[X]/(X^n - 1)$, donde cada fila de la matriz corresponde a un desplazamiento cíclico de un único polinomio generador de grado menor que $n$. Al representar las matrices mediante vectores de polinomios en $\mathcal{R}$, el tamaño de las claves públicas y textos cifrados se reduce drásticamente a unos pocos kilobytes, vinculando la seguridad al \textit{problema de decodificación por síndrome cuasi-cíclico} (QCSD). En la Tabla~\ref{tab:comparacion_codigos} se contrastan ambos enfoques dentro de la familia basada en códigos.
 
 \begin{table}[H]
 \centering
@@ -75,7 +75,7 @@ Criterio & Enfoque clásico (Classic McEliece) & Enfoque cuasi-cíclico (HQC) \\
 \midrule
 Estructura del código & Código binario de Goppa oculto en matriz densa & Código público concatenado (RS + RM) sobre $\mathcal{R}$ \\
 Problema difícil & SDP sobre matrices binarias generales & QCSD decisional en el anillo $\mathbb{F}_2[X]/(X^n - 1)$ \\
-Tamaño de clave pública & Muy elevado ($> 250\text{ KB}$ en nivel 1) & Compacto ($2\,249\text{ bytes}$ en HQC-128) \\
+Tamaño de clave pública & Muy elevado ($> 250\text{ KB}$ en nivel 1) & Compacto ($2\,241\text{ bytes}$ en HQC-128) \\
 Tasa de fallo de decodificación & Nula ($\text{DFR} = 0$) & Acotada criptográficamente ($\text{DFR} < 2^{-128}$) \\
 \bottomrule
 \end{tabularx}
@@ -107,7 +107,7 @@ La construcción parte de un cifrado de clave pública $\text{HQC.PKE} = (\maths
     \mathbf{u} &= \mathbf{r}_1 + \mathbf{h} \cdot \mathbf{r}_2 \in \mathcal{R} \\
     \mathbf{v} &= \mathcal{C}(\mathbf{m}) + \text{Trunc}(\mathbf{s} \cdot \mathbf{r}_2 + \mathbf{e}, \, n_1 n_2) \in \mathbb{F}_2^{n_1 n_2}
     \end{align}
-    Finalmente, la clave compartida $K$ se deriva aplicando una función resumen sobre $\mathbf{m}$ y la cápsula $ct = (\mathbf{u}, \mathbf{v}, \text{salt})$.
+    Finalmente, la clave compartida $K$ se deriva aplicando una función resumen sobre $\mathbf{m}$, $salt$ y $H(ek)$.
     \item \textbf{Desencapsulamiento ($\mathsf{Decaps}$):} El receptor emplea su clave privada $\mathbf{y}$ para cancelar la componente pública $\mathbf{h} \cdot \mathbf{r}_2$, calculando el vector ruidoso $\mathbf{v}' = \mathbf{v} - \text{Trunc}(\mathbf{u} \cdot \mathbf{y}, \, n_1 n_2) = \mathcal{C}(\mathbf{m}) + \text{Trunc}(\mathbf{x} \cdot \mathbf{r}_2 - \mathbf{y} \cdot \mathbf{r}_1 + \mathbf{e}, \, n_1 n_2)$. Dado que $\mathbf{x}, \mathbf{y}, \mathbf{r}_1, \mathbf{r}_2$ y $\mathbf{e}$ poseen pesos de Hamming reducidos, el término de error acumulado permanece dentro de la capacidad de corrección del decodificador concatenado (Reed-Muller seguido de Reed-Solomon), recuperando el mensaje candidato $\mathbf{m}'$. Posteriormente, se ejecuta el re-cifrado determinista de la transformada FO para verificar la integridad de $(\mathbf{u}, \mathbf{v})$ y derivar $K$ (o una clave pseudoaleatoria de rechazo implícito en caso de discrepancia).
 \end{itemize}
 
@@ -132,7 +132,7 @@ $n_1 n_2$ & $17\,664\text{ bits}$ & Longitud total de la palabra código concate
 $\omega$ & $66$ & Peso de Hamming de los vectores secretos $\mathbf{x}, \mathbf{y}$ \\
 $\omega_r = \omega_e$ & $75$ & Peso de Hamming de los vectores efímeros $\mathbf{r}_1, \mathbf{r}_2, \mathbf{e}$ \\
 $\text{DFR}$ & $< 2^{-128}$ & Cota superior de la tasa de fallo de decodificación \\
-Tamaño de $pk$ & $2\,249\text{ bytes}$ & Semilla de $\mathbf{h}$ ($40\text{ B}$) y vector síndrome $\mathbf{s}$ ($2\,209\text{ B}$) \\
+Tamaño de $pk$ & $2\,241\text{ bytes}$ & Semilla de $\mathbf{h}$ ($32\text{ B}$) y vector $\mathbf{s}$ (síndrome cuasi-cíclico) ($2\,209\text{ B}$) \\
 Tamaño de $ct$ & $4\,433\text{ bytes}$ & Vectores $\mathbf{u}$ ($2\,209\text{ B}$), $\mathbf{v}$ ($2\,208\text{ B}$) y sal ($16\text{ B}$) \\
 \bottomrule
 \end{tabular}
@@ -148,6 +148,7 @@ FIPS 202 es el estándar criptográfico del NIST que define la familia SHA-3 sob
 \begin{table}[H]
 \centering
 \footnotesize
+\caption{Parámetros de las cuatro instancias implementadas en hardware para HQC. Capacidades y sufijos según \cite{NIST_FIPS_202}; $r = 1600 - c$.}
 \begin{tabular}{lcccccl}
 \toprule
 Función & $c$ (bits) & $r$ (bits) & $r$ (bytes) & $r/64$ & Sufijo $M\|\cdot$ & Salida \\
@@ -158,7 +159,6 @@ SHAKE128 & 256  & 1344 & 168 & 21 & \texttt{1111} & $d$ bits arbitrario \\
 SHAKE256 & 512  & 1088 & 136 & 17 & \texttt{1111} & $d$ bits arbitrario \\
 \bottomrule
 \end{tabular}
-\caption{Parámetros de las cuatro instancias implementadas en hardware para HQC. Capacidades y sufijos según \cite{NIST_FIPS_202}; $r = 1600 - c$.}
 \label{tab:modos_sha3}
 \end{table}
 
@@ -173,7 +173,7 @@ El diseño tiene dos niveles:
   \item \textbf{La construcción esponja}, que convierte la permutación en una función con entrada y salida de longitud arbitraria mediante \emph{absorción} (entrada) y \emph{exprimido} (salida).
 \end{enumerate}
 
-\subsection{Permutación \textsc{Keccak}-f[b,$\boldsymbol{n_r}$]}
+\subsection{Permutación \textsc{Keccak}-p[b,$\boldsymbol{n_r}$]}
 La permutación interna $\text{Keccak-}f[1600]$, utilizada en las funciones resumen SHA-3 y en la función extensible de salida SHAKE256, opera sobre una matriz de estado de $5 \times 5$ palabras de 64 bits, conviene describirlo como un arreglo tridimensional $A[5][5][64]$ para $b = 1600$ bits. La permutación aplica $n_r = 24$ rondas, \textsc{Keccak}-$p[b,n_r]$, dado un estado $A$ y un indice de ronda $i_r$, la función $Rnd$ resulta de aplicar las cinco funciones:
 \begin{equation}
   \mathrm{Rnd}(A,i_r) \;=\; \iota\big(\chi(\pi(\rho(\theta(A)))),\,i_r\big).
@@ -195,7 +195,7 @@ La permutación interna $\text{Keccak-}f[1600]$, utilizada en las funciones resu
     \item Paso $\iota$ (\textit{Iota} -- ruptura de simetría): Realiza una operación XOR bit a bit entre una constante dependiente del índice de ronda $i_r$ y únicamente la palabra situada en el origen $(x, y) = (0, 0)$, es decir, $A'[0, 0, z] = A[0, 0, z] \oplus RC[i_r][z]$. De este modo se elimina la simetría traslacional en el plano $5 \times 5$ y se asegura que cada ronda aplique una transformación distinta.
 \end{itemize}
 
-Todas las funciones de la permutación solo usa XOR, AND, NOT y rotaciones, lo que la hace muy eficiente para hardware y fácil de proteger frente a ataques por canal lateral.
+Todas las funciones de la permutación solo usa XOR, AND, NOT y rotaciones, lo que la hace muy eficiente para hardware y fácil de implementar contramedidas frente a ataques por canal lateral.
 
 \subsection{Función esponja}
 La familia SHA-3 se fundamenta en la construcción $\text{SPONGE}[f, \text{pad}, r]$, un modelo iterativo que transforma entradas de longitud arbitraria en salidas de longitud $d$ bits mediante una permutación de ancho fijo $b$. En FIPS~202, el estado interno de $b = 1600\text{ bits}$ se particiona en dos regiones ($b = r + c$):
@@ -205,9 +205,7 @@ La familia SHA-3 se fundamenta en la construcción $\text{SPONGE}[f, \text{pad},
     \item \textbf{Capacidad ($c$):} Bits internos aislados que no se combinan con la entrada ni se exponen en la salida; establece el margen de seguridad criptográfica, equivalente a $c/2$ bits frente a colisiones y preimagen.
 \end{itemize}
 
-Antes de procesar el mensaje $M$, se concatena un sufijo de separación de dominio que corresponde a \texttt{01} para SHA-3 o \texttt{1111} para SHAKE como se menciono en la Tabla \ref{tab:modos_sha3}, seguido del relleno multi-tasa $\text{pad}10^*1$,\label{multi-tasa} dividiendo el resultado en bloques $P_i$ de $r$ bits. La función opera en dos fases:
-
-La construcción esponja se ilustra en la Figura \ref{fig:sponge} a continuación, tomada de \cite{sponge_functions}.
+Antes de procesar el mensaje $M$, se concatena un sufijo de separación de dominio que corresponde a \texttt{01} para SHA-3 o \texttt{1111} para SHAKE como se menciono en la Tabla \ref{tab:modos_sha3}, seguido del relleno multi-tasa $\text{pad}10^*1$,\label{multi-tasa} dividiendo el resultado en bloques $P_i$ de $r$ bits. La función opera en dos fases que se ilustran en la Figura \ref{fig:sponge} a continuación, tomada de \cite{sponge_functions}.
 
 \begin{figure}[H]
   \centering
@@ -234,13 +232,13 @@ Para garantizar que las distintas llamadas a las primitivas simétricas de HQC a
 \footnotesize
 \begin{tabular}{lccl}
 \toprule
-Función & Primitiva & Byte & Propósito en HQC \\ \midrule
-$\text{PRNG}$ & SHAKE256 & \texttt{0x00} & Generación de semillas aleatorias internas \\
-$\text{SeedExpander}$ (XOF) & SHAKE256 & \texttt{0x01} & Muestreo determinista de vectores ($h, x, y, r_1, r_2, e$) \\
+Función & Instancia & Byte & Propósito en HQC \\ \midrule
+$\text{PRNG}$ & SHAKE256 & \texttt{0x00} & Expansión de la Entropy Input para KATs \\
+XOF & SHAKE256 & \texttt{0x01} & Muestreo determinista de vectores ($h, x, y, r_1, r_2, e$) \\
+$\mathcal{G}$ & SHA3-512 & \texttt{0x00} & Derivación de aleatoriedad $\theta$ y clave compartida $K$ en Encaps/Decaps \\
 $\mathcal{I}$ & SHA3-512 & \texttt{0x02} & Expansión de la semilla privada en KeyGen \\
-$\mathcal{G}$ & SHA3-512 & \texttt{0x03} & Derivación de aleatoriedad $\theta$ en Encaps/Decaps \\
-$\mathcal{H}$ & SHA3-256 & \texttt{0x04} & Resumen (\emph{hash}) de la clave pública ($\text{pk}$) \\
-$\mathcal{J}$ & SHA3-256 & \texttt{0x05} & Derivación de la clave compartida $K$ y rechazo implícito \\ \bottomrule
+$\mathcal{H}$ & SHA3-256 & \texttt{0x01} & Resumen (\emph{hash}) de la clave pública ($\text{pk}$) \\
+$\mathcal{J}$ & SHA3-256 & \texttt{0x03} & Derivación de la clave de rechazo implícito \\ \bottomrule
 \end{tabular}
 \end{table}
 
@@ -302,9 +300,9 @@ Toma flujos de 24 bits de longitud provenientes del XOF en modo SHAKE256 y desca
 N_{rej}=\lfloor 2^{24}/n\rfloor\cdot n=949\cdot17669=16\,767\,881
 \end{equation}
 
-En los casos de un candidato exitoso la posición $p$ sera igual a $u$ mod $n$.
+En los casos de un candidato exitoso la posición $p$ sera igual a $W$ mod $n$.
 
-Dado que este muestreo realiza tanto rechazo por sesgo modular como rechazo por colisión (posición repetida), es totalmente probabilístico en su consumo de palabras y tiempo de ejecución ya que el número de iteraciones depende de cuántas candidatos sean descartados.
+Dado que este muestreo realiza tanto rechazo por sesgo modular como rechazo por colisión (posición repetida), es totalmente probabilístico en su consumo de palabras y tiempo de ejecución ya que el número de iteraciones depende de cuántos candidatos sean descartados.
 
 \subsection{Muestreo por reducción modular directa}\label{marco_mod}
 Genera un vector binario disperso $v \in \mathcal{R}_{\omega_r = \omega_e}$ realizando un número fijo y determinista de extracciones del flujo XOF y con peso de Hamming exactamente igual a $\omega_r = \omega_e$. Se basa en una variante en tiempo constante del algoritmo de Fisher-Yates parcial.
@@ -317,7 +315,7 @@ En lugar de descartar candidatos y repetir iteraciones, extrae exactamente $\ome
 
 Esto asegura la ejecución completa del muestreo de las $\omega_r = \omega_e$ posiciones en tiempo estrictamente constante y con un ancho de banda fijo de SHAKE256, la finalidad de este diseño es proteger la semilla efímera $\theta$ frente a ataques de temporización o de análisis de consumo.
 
-Cabe mencionar que la operación mod$(n-1)$ y la ausencia de rechazo introduce un sesgo estadístico residual muy pequeño respecto a la distribución uniforme ideal sobre $\mathcal{R}_{\omega_r = \omega_e}$. Esto es abordado formalmente en la prueba de seguridad IND-CCA2 de HQC descrito en la sección 6.2.3: \textit{Security proof with non uniform randomness sampling} de \cite{HQC} demostrando que su impacto es despreciable.
+Cabe mencionar que la operación mod $(n-i)$ y la ausencia de rechazo introduce un sesgo estadístico residual muy pequeño respecto a la distribución uniforme ideal sobre $\mathcal{R}_{\omega_r = \omega_e}$. Esto es abordado formalmente en la prueba de seguridad IND-CCA2 de HQC descrito en la sección 6.2.3: \textit{Security proof with non uniform randomness sampling} de \cite{HQC} demostrando que su impacto es despreciable.
 
 Este muestreo se emplea en la etapa de encriptado durante el encapsulado y en el re-cifrado durante la fase de desencapsulación para generar los vectores de ruido efímeros $(r_1, r_2, e)$ derivados de la semilla secreta $\theta$.
 
@@ -475,7 +473,7 @@ En consecuencia, superponer bit a bit mediante \textsc{xor} la parte alta sobre 
 \section{CÓDIGOS CONCATENADOS REED-SOLOMON Y REED-MULLER}
 HQC utiliza la codificación Reed-Solomon y Reed-Muller como un código concatenado, introducido por Dave Forney en 1966, la concatenación de códigos es una técnica de corrección de errores que combina dos esquemas de codificación distintos en serie: un código externo ($\mathcal{C}_{\text{out}}$) y un código interno ($\mathcal{C}_{\text{in}}$), para lograr una capacidad de corrección muy alta manteniendo una complejidad de decodificación baja y manejable.
 
-En lugar de depender de un único código robusto, combina dos esquemas para dividir el problema, el código externo limpia el ruido masivo a nivel de bits (Reed-Muller) y el interno corrige los fallos residuales a nivel de símbolos (Reed-Solomon).
+En lugar de depender de un único código robusto, combina dos esquemas para dividir el problema, el código interno limpia el ruido masivo a nivel de bits (Reed-Muller) y el externo corrige los fallos residuales a nivel de símbolos (Reed-Solomon).
 
 \begin{figure}[H]
     \centering
@@ -543,7 +541,7 @@ A diferencia de la codificación sistemática, que se resuelve mediante una úni
 
 \begin{enumerate}
     \item \textbf{Cálculo de síndromes:} Evaluación del polinomio recibido $r(X)$ en las $2\delta = 30$ raíces de $g(X)$ mediante la regla de Horner, obteniendo los valores $S_j = r(\alpha^{j+1})$ para $j \in \{0, \dots, 29\}$. Si todos los síndromes son nulos, la palabra recibida está libre de errores detectables.
-    \item \textbf{Algoritmo de Berlekamp-Massey ($\Lambda(X)$):} También llamado algoritmo Euclidiano extendido, define los pasos para calcular el polinomio localizador de errores que determina el polinomio de menor grado cuyas raíces inversas señalan las posiciones de los bytes alterados.
+    \item \textbf{Algoritmo de Berlekamp-Massey ($\Lambda(X)$):} Calcula el polinomio localizador de errores que determina el polinomio de menor grado cuyas raíces inversas señalan las posiciones de los bytes alterados.
     \item \textbf{Búsqueda de Chien:} Busca las posiciones de error evaluando $\Lambda(X)$ sobre los elementos del cuerpo correspondientes a las $46$ posiciones válidas del bloque acortado para identificar los índices exactos de fallo.
     \item \textbf{Algoritmo de Forney:} Calcula las magnitudes de error, es decir, el valor exacto en $\mathbb{F}_{2^8}$ del error sobre cada símbolo corrupto para luego sumarlo mediante operación XOR sobre los bytes correspondientes de $r(X)$, restaurando así el mensaje original ${m}(X)$.
 \end{enumerate}
@@ -575,7 +573,10 @@ f_u(x_1, \dots, x_7) = a_0 \oplus (a_1 \cdot x_1) \oplus (a_2 \cdot x_2) \oplus 
     \item Siete filas base linealmente independientes asociadas a $(a_1, \dots, a_7)$, corresponden a la evaluación de cada variable booleana $x_j$ en las $128$ combinaciones binarias.
 \end{itemize}
 
-Al evaluar esta ecuación en las $128$ combinaciones posibles de $(x_1, \dots, x_7)$, obtenemos $128$ bits de salida, uno por cada fila de la tabla de verdad. Esa columna de $128\text{ bits}$ de salida es exactamente la palabra código $v_{\text{RM}}$. Una vez construida la palabra de $n_2' = 128$ bits, HQC especifica repetir la palabra código base $\mu$ veces ($\mu = 3$ en HQC-1; $\mu = 5$ en HQC-3 y HQC-5). Así, el bloque codificado final tiene longitud $n_2 = 3 \times 128 = 384\text{ bits}$:$$y_i = \big(v_{\text{RM}} \parallel v_{\text{RM}} \parallel v_{\text{RM}}\big) \in \mathbb{F}_2^{384}$$Esta repetición eleva la distancia mínima de Hamming del bloque interno de $d_2' = 64$ a $d_2 = 3 \times 64 = 192$.
+Al evaluar esta ecuación en las $128$ combinaciones posibles de $(x_1, \dots, x_7)$, obtenemos $128$ bits de salida, uno por cada fila de la tabla de verdad. Esa columna de $128\text{ bits}$ de salida es exactamente la palabra código $v_{\text{RM}}$. Una vez construida la palabra de $n_2' = 128$ bits, HQC especifica repetir la palabra código base $\mu$ veces ($\mu = 3$ en HQC-1; $\mu = 5$ en HQC-3 y HQC-5). Así, el bloque codificado final tiene longitud $n_2 = 3 \times 128 = 384\text{ bits}$:
+$$y_i = \big(v_{\text{RM}} \parallel v_{\text{RM}} \parallel v_{\text{RM}}\big) \in \mathbb{F}_2^{384}$$
+
+Esta repetición eleva la distancia mínima de Hamming del bloque interno de $d_2' = 64$ a $d_2 = 3 \times 64 = 192$.
 
 \paragraph{Decodificación}\label{decoder-RM}
 Se utiliza la transformada rápida de Hadamard (FHT, Fast Hadamard Transform), implementada mediante una red mariposa (\textit{butterfly network}) de $\log_2(128) = 7$ etapas de sumas y restas enteras, seguida de un detector de pico máximo absoluto (\textit{peak finder}). El índice del valor extremo entrega los $7\text{ bits}$ $(a_1, \dots, a_7)$ y su signo determina el bit $a_0$.

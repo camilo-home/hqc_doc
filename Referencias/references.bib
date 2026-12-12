@@ -62,16 +62,6 @@
   url          = {https://www.cisa.gov/news-events/alerts/2022/07/05/prepare-new-cryptographic-standard-protect-against-future-quantum-based-threats}
 }
 
-@techreport{HQCspec2025,
-  author       = {Yann Laigle-Chapuy and Olivier Blazy and Philippe Gaborit and Adrien Hauteville and Jean-Pierre Tillich},
-  title        = {HQC: IND-CCA2 KEM Based on Quasi-Cyclic Codes, Specification v1.1},
-  institution  = {National Institute of Standards and Technology (NIST)},
-  year         = {2025},
-  month        = {February},
-  number       = {NIST PQC Submission Document},
-  url          = {https://csrc.nist.gov/projects/post-quantum-cryptography/selected-algorithms/kem#hqc}
-}
-
 @misc{NIST2025SelectHQC,
   author       = {{National Institute of Standards and Technology}},
   title        = {NIST Selects HQC as Fifth Algorithm for Post-Quantum Encryption},
@@ -81,51 +71,41 @@
   url          = {https://www.nist.gov/news-events/news/2025/03/nist-selects-hqc-fifth-algorithm-post-quantum-encryption}
 }
 
-@article{Wang2024HighEfficiency,
-  author    = {Xinyu Wang and Shengkai Xu and Peilei Liu and Shouhuai Xu},
-  title     = {A High-Efficiency Hardware Design for the Post-Quantum KEM HQC},
-  journal   = {IEEE Transactions on Circuits and Systems I: Regular Papers},
+@inproceedings{Antognazza2024HOST,
+  author    = {Antognazza, Francesco and Barenghi, Alessandro and Pelosi, Gerardo and Susella, Ruggero},
+  title     = {A High Efficiency Hardware Design for the Post-Quantum {KEM} {HQC}},
+  booktitle = {2024 IEEE International Symposium on Hardware Oriented Security and Trust (HOST)},
+  pages     = {431--441},
   year      = {2024},
-  publisher = {IEEE},
-  doi       = {10.1109/TCSI.2024.3382201},
-  url       = {https://ieeexplore.ieee.org/document/10444688}
+  doi       = {10.1109/HOST55342.2024.10545409}
 }
 
-@inproceedings{Li2023EfficientHQC,
-  author    = {Hongsen Li and Junfeng Fan and Hongxiang Jia and Huimin Lu and Huan Liu},
-  title     = {An Efficient Hardware Design for Fast Implementation of HQC},
-  booktitle = {2023 24th International Symposium on Quality Electronic Design (ISQED)},
+@article{Antognazza2025TC,
+  author  = {Antognazza, Francesco and Barenghi, Alessandro and Pelosi, Gerardo},
+  title   = {An Efficient and Unified {RTL} Accelerator Design for {HQC-128}, {HQC-192}, and {HQC-256}},
+  journal = {IEEE Transactions on Computers},
+  volume  = {74},
+  number  = {7},
+  pages   = {2306--2320},
+  year    = {2025},
+  doi     = {10.1109/TC.2025.3558044}
+}
+
+@inproceedings{Li2023SOCC,
+  author    = {Li, Chen and Song, Suwen and Tian, Jing and Wang, Zhongfeng and Ko{\c{c}}, {\c{C}}etin Kaya},
+  title     = {An Efficient Hardware Design for Fast Implementation of {HQC}},
+  booktitle = {2023 IEEE 36th International System-on-Chip Conference (SOCC)},
   year      = {2023},
-  pages     = {1--6},
-  publisher = {IEEE},
-  doi       = {10.1109/ISQED56995.2023.10144019},
-  url       = {https://ieeexplore.ieee.org/document/10144019}
+  doi       = {10.1109/SOCC58585.2023.10257054}
 }
 
-@article{Tu2024LightweightEncoder,
-  author    = {Weizheng Tu and Ruilin Li and Fan Zhang and Guojun Ma and Hongxiang Jia},
-  title     = {Lightweight and Time-Efficient Hardware Encoder for Post-Quantum Scheme HQC},
-  journal   = {Electronics},
-  volume    = {13},
-  number    = {8},
-  pages     = {1408},
-  year      = {2024},
-  publisher = {MDPI},
-  doi       = {10.3390/electronics13081408},
-  url       = {https://www.mdpi.com/2079-9292/13/8/1408}
-}
-
-@article{Tu2023UnifiedRTL,
-  author    = {Weizheng Tu and Ruilin Li and Fan Zhang and Guojun Ma and Hongxiang Jia},
-  title     = {An Efficient and Unified RTL Accelerator Design for HQC-128, HQC-192, and HQC-256},
-  journal   = {Electronics},
-  volume    = {12},
-  number    = {13},
-  pages     = {2809},
-  year      = {2023},
-  publisher = {MDPI},
-  doi       = {10.3390/electronics12132809},
-  url       = {https://www.mdpi.com/2079-9292/12/13/2809}
+@article{Tu2024LTE,
+  author  = {Tu, Yazheng and He, Pengzhou and Chang, Chip-Hong and Xie, Jiafeng},
+  title   = {{LTE}: Lightweight and Time-Efficient Hardware Encoder for Post-Quantum Scheme {HQC}},
+  journal = {IEEE Computer Architecture Letters},
+  volume  = {23},
+  year    = {2024},
+  doi     = {10.1109/LCA.2024.3435495}
 }
 
 @misc{NIST_SelectedPQCAlgorithms,
@@ -134,6 +114,18 @@
   year         = {2025},
   howpublished = {NIST CSRC},
   url          = {https://csrc.nist.gov/projects/post-quantum-cryptography/selected-algorithms}
+}
+
+@inproceedings{Deshpande2023,
+  author    = {Deshpande, Sanjay and Xu, Chuanqi and Nawan, Mamuri and Nawaz, Kashif and Szefer, Jakub},
+  title     = {Fast and Efficient Hardware Implementation of {HQC}},
+  booktitle = {Selected Areas in Cryptography -- SAC 2023},
+  series    = {Lecture Notes in Computer Science},
+  volume    = {14201},
+  pages     = {297--321},
+  publisher = {Springer},
+  year      = {2023},
+  note      = {IACR ePrint 2022/1183}
 }
 
 @techreport{NIST_FIPS_202,
@@ -259,18 +251,6 @@
   year         = {2025},
   month        = {September},
   url          = {https://csrc.nist.gov/presentations/2025/fips-207-hqc-kem}
-}
-
-@techreport{alagic2025nistir8545,
-  author      = {Alagic, Gorjan and Bros, Maxime and Ciadoux, Pierre and Cooper, David and Dang, Quynh and Dang, Thinh and Kelsey, John and Lichtinger, Jacob and Liu, Yi-Kai and Miller, Carl and Moody, Dustin and Peralta, Rene and Perlner, Ray and Robinson, Angela and Silberg, Hamilton and Smith-Tone, Daniel and Waller, Noah},
-  title       = {Status Report on the Fourth Round of the {NIST} Post-Quantum Cryptography Standardization Process},
-  institution = {National Institute of Standards and Technology},
-  address     = {Gaithersburg, MD},
-  number      = {NIST IR 8545},
-  year        = {2025},
-  month       = {mar},
-  doi         = {10.6028/NIST.IR.8545},
-  url         = {https://doi.org/10.6028/NIST.IR.8545}
 }
 
 @techreport{alagic2022nistir8413,
